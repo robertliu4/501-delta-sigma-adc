@@ -25,7 +25,7 @@ Tiny Tapeout **TTGF26c**, closes **Mon Dec 7 2026, 20:00 UTC (12:00 PST)**. Solo
     | Supply current | 220–270 µA |
     | Minimum saturation margin during operation | 97 mV (OTA2's bottom sources at fs) |
 
-  - The standard-cell clock generator is verified on its own (`clockgen.txt`) and in a 40-cycle loop run. A full tt loop run with it (4,096 bits) is going in the background. With standard cells each cycle is about 15× slower, so 5 corners × 8,192 bits would take over 7 hours.
+  - **With the standard-cell clock generator** (tt, 4,096 bits, `modulator_clkgen.txt`): **85.2 dB** SNDR, **81.1 dB** with kT/C. That matches the ideal-clock runs, so the real clocks cost nothing measurable. It is also verified on its own (`clockgen.txt`).
 - **Decided:** separate DAC caps on a 2 V reference spread (§3.6). The real bias, SC CMFB, OTA2, comparator and clock generator are done (§3.2–3.7).
 
 **Done earlier**
@@ -70,7 +70,7 @@ Tiny Tapeout **TTGF26c**, closes **Mon Dec 7 2026, 20:00 UTC (12:00 PST)**. Solo
 | 8 | The precheck runs **KLayout DRC only (no LVS)**, plus antenna and structural checks. | `tt-support-tools/precheck` | Run netgen LVS yourself, per block and at the top level. |
 | 9 | **Shared input/DAC caps distort only through the reference charge that survives into the next cycle.** Because v² = 1, the immediate kick is a linear gain error. More decap makes it *worse* (slower recovery). Separate DAC caps draw the same charge every cycle and are clean at any ladder current. | `model/ref_loading.py` | Separate DAC caps, Cdac = Cs/2 on a 2 V spread (+1.8 dB kT/C). Decap can then be sized for noise only. |
 | 10 | **A NAND SR latch hung directly on the StrongARM outputs gave it 20–50 mV of hysteresis**, because the NAND gates load outp and outn differently depending on the stored state. | `12_comparator.py` | Matched inverters, then a NOR SR latch. It now resolves ±30 µV in ≤ 1.1 ns at every corner. |
-| 11 | **GF180 delay cells are short** (`dlyd_1` is about 1.3 ns at ff), and standard cells make loop transients about 15× slower per cycle. | `11_clockgen.py`; the run times | Chains of 3 + 2 `dlyd_1`. Corner sweeps of the loop use ideal clock phases; the standard-cell clocks get one tt run. |
+| 11 | **GF180 delay cells are short** (`dlyd_1` is about 1.3 ns at ff). Standard cells make loop transients about 4× slower per cycle when run alone (82 min for 4,160 cycles); five such runs in parallel didn't finish in 7 h. | `11_clockgen.py`; the run times | Chains of 3 + 2 `dlyd_1`. Corner sweeps of the loop use ideal clock phases; the standard-cell clocks get single tt runs (`10_modulator.py --clkgen`). |
 
 ---
 
@@ -336,12 +336,12 @@ Run every row at tt_27C_3v3, ss_85C_3v0, ff_0C_3v6, sf and fs, unless the row sa
 | Comparator | Offset (Monte Carlo), metastability at 1 mV, kickback | Decides 1 mV within T/2 at ss; offset < 50 mV. **Done:** ±30 µV in ≤ 1.1 ns; kickback 6 mV. Monte Carlo is still open. |
 | Clocks | Non-overlap time across corners | ≥ 2 ns everywhere, both orders correct. **Done:** ≥ 2.9 ns (strict TG-off thresholds) (`clockgen.txt`). |
 | References | Droop and settling under the per-cycle charge kicks; noise | Model says distortion ≥ 85 dB down. **Done in the model:** separate DAC caps give ≤ −104 dBc (`ref_loading.txt`). |
-| Loop | Transistor-level transient, 4,096–8,192 cycles, sine at −6 dBFS, FFT | ≥ 75 dB at tt, ≥ 70 dB at corners. **Done (ideal clock phases and ladder):** 83.9–87.6 dB, or 80.6–81.9 dB with kT/C. With the standard-cell clocks, tt only: running. |
+| Loop | Transistor-level transient, 4,096–8,192 cycles, sine at −6 dBFS, FFT | ≥ 75 dB at tt, ≥ 70 dB at corners. **Done (ideal clock phases and ladder):** 83.9–87.6 dB, or 80.6–81.9 dB with kT/C. With the standard-cell clocks, tt, 4,096 bits: 85.2 dB, or 81.1 dB with kT/C. |
 | Loop | Idle channel (input shorted), DC inputs ±Vref/4 | Bit density as expected; no idle tones above −90 dBFS in band |
 | Loop | Startup from rst_n, overload recovery (0 dBFS burst, then −6 dBFS) | Recovers within 100 cycles |
 | Post-layout | OTA1 step and one loop run at tt/ss/ff with extracted C | ≥ 70 dB |
 
-- **Long transients:** with ideal clock phases, 8,259 cycles take about 40 min per corner (5 corners run in parallel). With the standard-cell clock generator each cycle is about 15× slower.
+- **Long transients:** with ideal clock phases, 8,259 cycles take about 40 min per corner (5 corners run in parallel). With the standard-cell clock generator, 4,160 cycles take 82 min for a single run; don't run several in parallel.
   - Speed up the clock generator with XSPICE digital models if it has to be in every run.
   - Use the Python model for anything that needs 65,536 samples.
 - **Monte Carlo note:** the mismatch wrappers are subcircuits. Check whether your netlist instantiates `nfet_03v3` as `M…` (binned model, **no mismatch**) or `X…` (the wrapper with mismatch). The sims so far use `M`.

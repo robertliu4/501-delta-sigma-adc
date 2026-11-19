@@ -1,0 +1,51 @@
+Transistor-level 2nd-order delta-sigma modulator (sim/ngspice/10_modulator.py, netlist dsm_net.py)
+fs 2 MHz, OSR 128, 4096 bits after 64 discarded cycles, -6 dBFS (0.5 V diff peak) tone at 2.44 kHz
+Transistor level: OTAs + real bias + SC CMFB, TG switches, separate DAC caps (Cdac = Cs/2, 2 V spread),
+StrongARM + NOR SR latch, DAC logic, standard-cell clock generator.
+Ideal: ladder resistors and decaps, input source. No noise.
+
+Ideal behavioural loop, same samples: SQNR 86.7 dB, HD3 -86.4 dBc
+kT/C (Cs1 + Cdac1, x1.5 op-amp excess) alone would limit SNR to 83.3 dB at this level
+
+corner         SNDR  +kT/C    HD2    HD3   ones  |x1|max  |x2|max           CM1           CM2   Vref    IDD   sim
+                 dB     dB    dBc    dBc               V        V    min..max V    min..max V      V     uA   min
+tt_27C_3v3     85.2   81.1  -81.5  -83.4  0.500    1.295    0.929  1.650..1.651  1.651..1.654  1.981    225  82.4
+
+  SNDR = from the bitstream (Hann window, signal = bin +-3, DC skipped); +kT/C adds the analytic
+  sampling noise. |x|max and CM are sampled 450 ns into each cycle (phi2, settled), after the discard.
+
+Minimum saturation margin |Vds| - |Vdsat| during operation (mV, 50 ns grid, after the discard):
+  device     tt_27
+  i1.mt        474
+  i1.m1       2055
+  i1.m2       2055
+  i1.mp3       122
+  i1.mp4       122
+  i1.mp5       384
+  i1.mp6       412
+  i1.mn5       443
+  i1.mn6       415
+  i1.mn3       136
+  i1.mn4       136
+  i2.mt        463
+  i2.m1       2065
+  i2.m2       2064
+  i2.mp3       122
+  i2.mp4       122
+  i2.mp5       563
+  i2.mp6       597
+  i2.mn5       616
+  i2.mn6       581
+  i2.mn3       128
+  i2.mn4       128
+
+Bias currents (uA, mean during operation):
+  ota1 tail       41.0
+  ota1 bottom     20.3
+  ota2 tail       10.0
+  ota2 bottom      5.2
+  bias ref        10.0
+
+CMFB step response (output CM at the end of phi2, from the op point; cycles 0-10):
+  tt_27 cm1: 1.136 1.294 1.397 1.467 1.517 1.553 1.580 1.600 1.615 1.625 1.633
+  tt_27 cm2: 0.989 1.181 1.324 1.420 1.488 1.537 1.571 1.596 1.613 1.626 1.635
