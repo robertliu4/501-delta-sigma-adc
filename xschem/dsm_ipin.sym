@@ -1,0 +1,11 @@
+v {xschem version=3.4.5 file_version=1.2}
+G {}
+K {type=ipin
+format="*.ipin @lab"
+template="name=p1 lab=xxx"}
+V {}
+S {}
+E {}
+P 4 6 0 0 8 -6 34 -6 34 6 8 6 0 0 {}
+B 5 -2.5 -2.5 2.5 2.5 {name=p dir=out}
+T {@lab} 38 -6 0 0 0.24 0.24 {}

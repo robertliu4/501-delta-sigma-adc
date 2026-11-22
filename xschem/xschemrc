@@ -1,0 +1,8 @@
+# xschem rc for this project's schematics.
+#   cd xschem && PDK_ROOT=~/.ciel PDK=gf180mcuD xschem --rcfile xschemrc dsm_core.sch
+# Inside IIC-OSIC-TOOLS, PDK_ROOT and PDK are already set.
+if {![info exists env(PDK)]} { set env(PDK) gf180mcuD }
+source $env(PDK_ROOT)/$env(PDK)/libs.tech/xschem/xschemrc
+# project symbols (dsm_*, tg_*, ota1/2, ..., standard-cell symbols) live next to this file
+append XSCHEM_LIBRARY_PATH :[file dirname [file normalize [info script]]]
+set XSCHEM_START_WINDOW dsm_core.sch

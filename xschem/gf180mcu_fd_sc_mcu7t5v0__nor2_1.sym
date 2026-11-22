@@ -1,0 +1,22 @@
+v {xschem version=3.4.5 file_version=1.2}
+G {}
+K {type=primitive
+format="@name @@A1 @@A2 @@ZN @@VDD @@VDD @@VSS @@VSS gf180mcu_fd_sc_mcu7t5v0__nor2_1"
+template="name=x1"}
+V {}
+S {}
+E {}
+L 4 -40 -10 -18 -10 {}
+L 4 -40 10 -18 10 {}
+L 4 0 -30 0 -18 {}
+L 4 0 30 0 18 {}
+L 4 26 0 40 0 {}
+P 4 9 -22 -18 0 -18 12 -12 18 0 12 12 0 18 -22 18 -14 0 -22 -18 {}
+A 4 22 0 4 0 360 {}
+B 5 -42.5 -12.5 -37.5 -7.5 {name=A1 dir=in}
+B 5 -42.5 7.5 -37.5 12.5 {name=A2 dir=in}
+B 5 37.5 -2.5 42.5 2.5 {name=ZN dir=out}
+B 5 -2.5 -32.5 2.5 -27.5 {name=VDD dir=inout}
+B 5 -2.5 27.5 2.5 32.5 {name=VSS dir=inout}
+T {nor2_1} -22 -46 0 0 0.17 0.17 {}
+T {@name} 6 18 0 0 0.15 0.15 {}

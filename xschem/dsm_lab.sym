@@ -1,0 +1,12 @@
+v {xschem version=3.4.5 file_version=1.2}
+G {}
+K {type=label
+format="*.alias @lab"
+template="name=l1 lab=xxx"}
+V {}
+S {}
+E {}
+L 4 0 0 3 -3 {}
+L 4 0 0 3 3 {}
+B 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}
+T {@lab} 4 -4 2 1 0.22 0.22 {}
