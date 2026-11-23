@@ -189,6 +189,9 @@ With a1 = 0.5, the noise transfer function is NTF = (1 − z⁻¹)² and the sig
   | NMOS bottom sources | 10 / 8 / 2 | 5.4 | 20 µA |
 
   I_fold = I_tail/2 is the minimum for symmetric slewing. A larger I_fold does not raise the slew rate, which is I_tail/C_eff differentially.
+- **gm/ID chart** (`09_gmid_points.py` → `sim/results/gmid_points.png`): every device above on its gm/ID
+  curve at its tt operating point. Currents come from slew rate, gm/ID and L from each device's job
+  (input pair: gm and noise; sources: noise, matching, headroom; cascodes: the fold-node pole), and W = I / J.
 - **Noise** (tt, 10 Hz–7.8 kHz, input-referred):
 
   | Source | 1/f | Thermal |
@@ -406,7 +409,7 @@ Run every row at tt_27C_3v3, ss_85C_3v0, ff_0C_3v6, sf and fs, unless the row sa
 1. The problem and the spec: why ΔΣ, and why 2nd order, 1 bit, OSR 128.
 2. Behavioural model: NTF, SQNR vs amplitude/OSR, and how each OTA spec was derived (gain, GBW, SR, kT/C).
 3. The GF180 constraints that drove the design (the findings table): no MIM, no MOM model, NMOS 1/f, slow silicon, pin access.
-4. OTA1: topology, gm/ID sizing, gain vs swing, noise breakdown before and after resizing, step response across corners.
+4. OTA1: topology, gm/ID sizing (`gmid_points.png`), gain vs swing, noise breakdown before and after resizing, step response across corners.
 5. Comparator, switches, clocking.
 6. References and the reference-loading analysis.
 7. Full-loop transistor-level spectrum vs the model.
@@ -483,6 +486,7 @@ sim/ngspice/             ngspice decks generated from Python (GF180 models via c
   05_moscap.py           MOS cap C-V (decap)
   07_bias.py             beta-multiplier reference spread over PVT
   08_ota_fc.py           OTA1 folded cascode: op point, AC, swing, noise, closed-loop step, 5 corners
+  09_gmid_points.py      OTA1 devices on their gm/ID curves at the tt op point -> results/gmid_points.png
   dsm_net.py             netlist builders: bias, OTA1/OTA2, SC integrators + CMFB, comparator, clkgen, top level
   10_modulator.py        transistor-level modulator transient, 8,192 bits at 5 corners (about 35 min, parallel)
   11_clockgen.py         standard-cell non-overlap clock generator, 5 corners, 2 and 5 MHz
@@ -498,7 +502,7 @@ python3 -m venv .venv && .venv/bin/pip install numpy scipy matplotlib ciel gdstk
 .venv/bin/ciel enable --pdk-family gf180mcu 792ef67037d74c8c51811eab3ce23cf793491296
 brew install ngspice
 cd model && ../.venv/bin/python dsm_model.py && ../.venv/bin/python ref_loading.py
-cd ../sim/ngspice && ../../.venv/bin/python 08_ota_fc.py
+cd ../sim/ngspice && ../../.venv/bin/python 08_ota_fc.py && ../../.venv/bin/python 09_gmid_points.py
 ../../.venv/bin/python 11_clockgen.py && ../../.venv/bin/python 12_comparator.py
 ../../.venv/bin/python 10_modulator.py          # or: 10_modulator.py tt_27C_3v3
 cd ../../xschem && ../.venv/bin/python make_schematics.py
