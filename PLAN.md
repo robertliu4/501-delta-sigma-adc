@@ -165,9 +165,41 @@ Tiny Tapeout **TTGF26c**, closes **Mon Dec 7 2026, 20:00 UTC (12:00 PST)**. Solo
     - **LVS: clean against the full-chip netlist**, every block and the top level, 518 devices.
     - **Tiny Tapeout precheck: passes** (`tt-support-tools` main, run in the tools image with a copy of `src/project.v`).
   - `gds/` and `lef/` now hold the real design instead of the dummy.
+- **CI (Nov 30):** the push ran Tiny Tapeout's precheck with its own KLayout 0.30.8 on the real tile. It passed, along with the gds, viewer and docs jobs.
+
+**Post-layout (Nov 30):** `layout/extract.py` (Magic, flat) feeds `sim/ngspice/15_postlayout.py` → `sim/results/postlayout.txt`, `postlayout.png`.
+
+- **Extraction:**
+  - The layout is flattened before Magic, because Magic only forms devices inside one cell.
+  - Subcells' labels are dropped so the parent's net names win.
+  - The extracted integrators keep the schematic's node names, so they drop into `dsm_net`'s decks unchanged.
+- **MOM caps (Magic is the only model):**
+  - **a1 = Cs1/Ci1 = 0.503, a2 = 0.491** (spec ±10 %). Cs1 506 fF, Ci1 1007 fF, Cs2 102 fF, Ci2 208 fF.
+  - The DAC caps come out high: Cdac/Cs = 0.534 (int1) and 0.557 (int2), because their short fingers have proportionally more end fringe and spine-to-neighbour coupling. That makes full scale about 1.07 V instead of 1 V, which finding 2 tolerates.
+  - The summing nodes pick up about 83 fF (int1) and 30 fF (int2) of wiring and plate parasitics.
+- **Integrator 1 settling (q toggled, 0.5 V steps):**
+  - The step is 7.7 % larger, as the DAC ratio predicts.
+  - The extracted OTA settles about as fast but has a slow tail with τ ≈ 60 ns, worth 0.85 mV at 90 % of φ2 at 2 MHz (schematic 0.28 mV). Probably a pole-zero doublet from wiring on the OTA's internal nodes. Linear, so it acts as a small coefficient change.
+- **Loop with both integrators extracted** (ideal phases, 8,192 bits, −6 dBFS, no noise), the DC bins handled as finding 15 says:
+
+  | Corner | Bins 0–1 skipped | Bin 0 only | Schematic (bin 0 only) |
+  |---|---|---|---|
+  | tt | **86.0 dB** | 79.0 dB | 83.9 dB |
+  | ss | **84.7 dB** | 80.3 dB | 87.6 dB |
+  | ff | **86.5 dB** | 77.7 dB | 84.8 dB |
+
+  - HD3 is unchanged at −92 dBc.
+  - The bin-1 loss is a component below about 250 Hz, 72–76 dB under the tone. The bitstream's mean is zero to 1e-4, so it is not an offset.
+  - It may come from the floating dummy poly beside the input pair, which the deck ties to vss through 1 TΩ (a millisecond time constant). Not traced.
+  - With kT/C (83.3 dB limit) the post-layout SNDR is about **81 dB**.
+- **Clock generator extracted:**
+  - The extraction confirms finding 14: non-overlap 10.1 ns at tt (hand from the liberty: 9.2 ns; schematic sim: 4.4 ns), bottom-plate advance 7.5 ns (hand: 7.6).
+  - At ss, 5 MHz, φ1 is up for **76 ns**, against the 49 ns OTA1 needs (hand: about 75 ns).
+- **Clock coupling on the whole extracted tile:**
+  - On the summing nodes, bottom plates and references, the coupling is identical between the P and N halves to the aF (about 0.9 fF per summing node), so it is common mode.
+  - vinp/vinn and outp1/outn1 differ by up to 1.4 fF, but they are driven nodes, and the DAC lines are static when they are sampled.
+
 - **Open:**
-  - extraction: MOM cap values (a1 within ±10 %) and post-layout simulation (OTA1 settling, one loop transient);
-  - push so CI runs the precheck with its own KLayout 0.30.8;
   - decide on the unused outputs, which float as they did in the dummy (`uo_out[7:2]`, `uio_out`, `uio_oe`);
   - `rst_n` no longer holds DOUT (the pin map below is updated);
   - fill the free area (about 0.03 mm²) with supply decap.
@@ -189,7 +221,7 @@ Tiny Tapeout **TTGF26c**, closes **Mon Dec 7 2026, 20:00 UTC (12:00 PST)**. Solo
 | 11 | **GF180 delay cells are short** in the PDK's cell netlist (`dlyd_1` is about 1.3 ns at ff; but see finding 14: the liberty file says 2.2× longer). Standard cells make loop transients about 4× slower per cycle when run alone (82 min for 4,160 cycles); five such runs in parallel didn't finish in 7 h. | `11_clockgen.py`; the run times | Chains of 3 + 2 `dlyd_1`. Corner sweeps of the loop use ideal clock phases; the standard-cell clocks get single tt runs (`10_modulator.py --clkgen`). |
 | 12 | **The textbook linear model is 3.4 dB optimistic for this loop.** The 1-bit comparator's effective gain is 0.63 of the design value k·a2 = 2, which raises the in-band NTF by 4.1 dB. With the measured gain, the linear model is within 0.3 dB of simulation. | `dsm_system.py` (1, 2) | Quote the simulated 85 dB as the ideal SQNR, not 88 dB, and budget against it. |
 | 13 | **DC inputs give in-band idle tones**, up to −77 dBFS in the ideal loop. The chip's own kT/C noise breaks most of them up: the worst is −86 dBFS, at near-zero inputs and around ±0.8 Vref. | `dsm_system.py` (5) | Normal for a 2nd-order 1-bit loop, and sine-input SNDR is unaffected. IN_SEL's ±Vref/4 levels are clean (≤ −99 dBFS). A DC sweep on silicon should show tones only near those levels. |
-| 14 | **The PDK's standard-cell spice netlist is about 2.2× faster than its liberty file.** One `dlyd_1` is 3.36 ns in the tt 3.3 V liberty and 1.55 ns from the netlist. The netlist instantiates `nfet_05v0`/`pfet_05v0` with ad = as = pd = ps = 0, so there is no junction capacitance and no wiring; adding junction areas alone gives 1.91 ns. This probably explains much of finding 7 (silicon 2–3× slower than simulation). | `13_hand_calc.py` (clocks) | Plan for the clock generator being 2.2× slower than `clockgen.txt`: non-overlap 9.2 ns and bottom-plate advance 7.6 ns at tt. At ss and 5 MHz each phase shrinks from 88.5 ns to about 75 ns, still above OTA1's 49 ns settling. At 2 MHz it doesn't matter. Extract the clock generator with the cells' parasitics after layout (§6). |
+| 14 | **The PDK's standard-cell spice netlist is about 2.2× faster than its liberty file.** One `dlyd_1` is 3.36 ns in the tt 3.3 V liberty and 1.55 ns from the netlist. The netlist instantiates `nfet_05v0`/`pfet_05v0` with ad = as = pd = ps = 0, so there is no junction capacitance and no wiring; adding junction areas alone gives 1.91 ns. This probably explains much of finding 7 (silicon 2–3× slower than simulation). | `13_hand_calc.py` (clocks) | Plan for the clock generator being 2.2× slower than `clockgen.txt`: non-overlap 9.2 ns and bottom-plate advance 7.6 ns at tt. At ss and 5 MHz each phase shrinks from 88.5 ns to about 75 ns, still above OTA1's 49 ns settling. At 2 MHz it doesn't matter. Extract the clock generator with the cells' parasitics after layout (§6). **Confirmed Nov 30 by extraction:** non-overlap 10.1 ns at tt, 76 ns of φ1 at ss and 5 MHz (`postlayout.txt` 5). |
 | 15 | **A 1–2 mV DC offset reads as a 49–66 dB SNDR** if the FFT's DC leakage is counted as noise. A Hann window spreads DC into bins 0 and 1, and `10_modulator.py` skips only bin 0. With mismatch, the loop's offset (1.3 mV σ) sits only 50–60 dB below a −6 dBFS tone. Skipping bins 0–1 gives 79.4–82.3 dB, the same as the nominal 81.7. | `14_monte_carlo.py --loop` | SNDR skips the DC bins (offset is specified separately), in simulation and on silicon (§8). The earlier nominal results are unaffected: they had no offset (bin 1 at −99 dB). |
 
 ---
@@ -545,7 +577,7 @@ Each stage has its own evidence file, so every number on a slide traces back to 
 | 8 | Monte Carlo | Mismatch from the PDK's own models: comparator offset split by device pair, OTA offsets, bias and CM spread, each against a Pelgrom hand estimate; then the whole loop over 8 draws | `14_monte_carlo.py`, `mismatch.py` | done Nov 30 (tt; corners × mismatch not run) |
 | 9 | Robustness | Startup from rst_n, overload recovery, idle tones | `dsm_system.py` (5) for the model | model done; transistor level open |
 | 10 | Layout | Floorplan, unit-cap arrays, DRC/LVS clean, TT precheck | §7, `layout/top.py`, `layout/results/top.png` | done Nov 30: 1×2 tile DRC- and LVS-clean (518 devices), precheck passes locally |
-| 11 | Post-layout | Extracted C: an OTA1 step and one loop run; the pre- vs post-layout table | §6 | not started |
+| 11 | Post-layout | Extracted C: an OTA1 step and one loop run; the pre- vs post-layout table | §6, `15_postlayout.py`, `extract.py` | done Nov 30: caps, int1 settling, loop at tt/ss/ff, extracted clocks, tile-level coupling |
 | 12 | Tapeout and silicon test plan | The precheck run, LEF/GDS, and the measurement plan with the digital-only fallback | §8 | plan done |
 
 **SNDR at −6 dBFS through the stages** (the spine of the talk):
@@ -560,7 +592,7 @@ Each stage has its own evidence file, so every number on a slide traces back to 
 | Transistor level, 5 corners, with kT/C | 80.6–81.9 dB | `modulator.txt` |
 | Transistor level, standard-cell clocks, tt | 81.1 dB | `modulator_clkgen.txt` |
 | Transistor level with mismatch, 8 draws, tt | 79.4–82.3 dB | `monte_carlo_loop.txt` |
-| Post-layout | — | open |
+| Post-layout: both integrators extracted, tt/ss/ff, DC bins skipped (with kT/C) | 84.7–86.5 dB (about 81 dB) | `postlayout.txt` |
 | Silicon | target ≥ 60 dB | §8 |
 
 ---
@@ -627,9 +659,7 @@ layout/                  make_dummy_gds.py (the old dummy tile, now written to l
   build_blocks.py        builds every block, runs DRC + LVS in IIC-OSIC-TOOLS -> results/blocks.txt, results/*.png
   verify.py              DRC/LVS runners (PDK decks at e8daeda, in Docker) and an LVS mismatch report
   render.py, dbg.py      PNG of a cell; list shapes near a point
-  dsm_system.py          z-domain theory vs the bit-true loop, ratio/comparator/DC tolerances, error budget -> results/dsm_system.*, dsm_ntf/theory/tolerance/dc/budget.png
-  ref_loading.py         charge-level reference-loading model: shared vs separate DAC caps -> results/ref_loading.*
-  loop_design.py, pll_tran.py   PLL (archived, see tag pll-plan)
+  extract.py             Magic parasitic extraction (flattened first) -> out/pex/<cell>.spice
   top.py                 the whole 1x2 tile: placement, routing, stripes, pins, LEF, full-chip LVS reference
   tt_analog_1x2.def      the Tiny Tapeout GF180 1x2 analog template (tt-support-tools main)
 gds/, lef/               what the TT action submits: the real layout, from layout/top.py --release (Nov 30)
@@ -638,6 +668,9 @@ model/
 sim/ngspice/             ngspice decks generated from Python (GF180 models via ciel)
   spice.py               model includes, corners, runner
   01_devices.py          gm/ID, Vth
+  dsm_system.py          z-domain theory vs the bit-true loop, ratio/comparator/DC tolerances, error budget -> results/dsm_system.*, dsm_ntf/theory/tolerance/dc/budget.png
+  ref_loading.py         charge-level reference-loading model: shared vs separate DAC caps -> results/ref_loading.*
+  loop_design.py, pll_tran.py   PLL (archived, see tag pll-plan)
   05_moscap.py           MOS cap C-V (decap)
   07_bias.py             beta-multiplier reference spread over PVT
   08_ota_fc.py           OTA1 folded cascode: op point, AC, swing, noise, closed-loop step, 5 corners
@@ -653,6 +686,8 @@ sim/ngspice/             ngspice decks generated from Python (GF180 models via c
   02/03/04/06_*.py       PLL VCO, dividers, prescaler, charge pump (archived)
 sim/results/             plots and tables
 xschem/                  schematics: make_schematics.py writes *.sch/*.sym + png/, checks them against dsm_net.py
+  15_postlayout.py       post-layout: extracted MOM caps and ratios, int1 settling, loop with extracted integrators,
+                         extracted clock generator, tile-level clock coupling -> results/postlayout.*
   xsch.py                xschem file writer, net extractor and PNG renderer (xschem itself isn't needed)
 ```
 
@@ -673,3 +708,4 @@ cd ../../layout && ../.venv/bin/pip install klayout && docker pull hpretl/iic-os
 ../.venv/bin/python build_blocks.py             # every block: GDS, DRC, LVS (about 1 min)
 ../.venv/bin/python top.py --check --release    # whole tile: DRC + LVS, writes ../gds and ../lef
 ```
+cd ../sim/ngspice && ../../.venv/bin/python 15_postlayout.py   # extraction + post-layout (loop: about 35 min)

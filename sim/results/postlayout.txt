@@ -1,0 +1,64 @@
+Post-layout checks (sim/ngspice/15_postlayout.py): Magic extraction of the integrators
+(layout/extract.py: flat, gf180mcuD tech, coupling caps >= 0.01 fF) against the schematic.
+
+1. MOM capacitors (fF) and loop ratios. The PDK has no MOM model; Magic is the reference.
+                Cs    Cdac      Ci     Cc    Ccs    Cs/Ci Cdac/Cs  Cp sum  Cp bot
+   int1p     506.2   270.4  1006.8  214.7  118.1   0.5028  0.5341    83.8    59.2
+   int1n     506.2   270.4  1005.8  212.6  118.1   0.5033  0.5341    81.7    59.2
+   int2p     102.1    56.8   208.1   55.2   31.8   0.4907  0.5565    30.6    22.5
+   int2n     102.1    56.8   207.4   53.5   31.8   0.4925  0.5565    28.4    22.5
+   int1 target   500     250    1000    200    100   0.5000  0.5000
+   int2 target   100      50     200     50     25   0.5000  0.5000
+   Cp sum: everything on the summing node except Ci (wiring, switch and plate parasitics;
+   the OTA's gate capacitance is in the device models, not here). Cp bot: the same for the
+   bottom-plate node, minus Cs and Cdac.
+
+2. Integrator 1 settling, tt: q toggles every cycle, so x1 steps by about 0.5 V each phi2.
+   step = x1 change over phi2 (the DAC weight); err(f) = |x1 - final| at fraction f of phi2.
+   2MHz_schematic         step   496.0 mV   err 25%    2.45  50%   1.50  75%  0.702  90%  0.280 mV
+   2MHz_extracted         step   534.4 mV   err 25%   13.46  50%   6.45  75%  2.419  90%  0.845 mV
+   5MHz_schematic         step   489.4 mV   err 25%   33.22  50%   1.76  75%  0.706  90%  0.307 mV
+   5MHz_extracted         step   523.2 mV   err 25%   75.13  50%   9.23  75%  3.534  90%  1.426 mV
+
+3. Loop with both integrators extracted (ideal clock phases, 8,192 bits, -6 dBFS, no noise):
+   corner         SNDR   SNDR  schem  near-DC     HD3  |x1|max  |x2|max   ones   min
+                 skip0 skip01  skip0      dBc
+   tt_27C_3v3     79.0   86.0   83.9    -74.1   -92.4    1.390    0.974  0.500    35
+   ss_85C_3v0     80.3   84.7   87.6    -76.4   -93.6    1.362    0.933  0.500    34
+   ff_0C_3v6      77.7   86.5   84.8    -72.4   -91.6    1.386    0.963  0.500    36
+   schem: the same run with the schematic integrators (results/modulator.txt, bin 0 skipped).
+   skip01: bins 0-1 left out as the test plan specifies (finding 15). The extracted loop has a
+   component below ~250 Hz (near-DC = Hann bin 0 vs the tone) although the bitstream's mean is
+   zero to 1e-4: a slow wander, not an offset. Possibly the floating dummy poly beside the input
+   pair, which the deck ties to vss through 1 TOhm (a millisecond time constant); not traced.
+
+4. Whole tile extracted (gds/, 640 devices): capacitance from each sensitive net to the
+   14 clock, DAC and reset lines (aF), and the three largest.
+   i1sp       908   rst_b 107, ph2_b 97, rst 96
+   i1sn       908   rst_b 107, ph2_b 97, rst 96
+   i1bp       928   ph1_b 99, ph2_b 95, ph1 83
+   i1bn       928   ph1_b 99, ph2_b 95, ph1 83
+   vinp      1308   dacn_b 255, dacn 141, ph1d_b 121
+   vinn       879   ph1d_b 112, ph1d 105, rst_b 92
+   outp1     3127   dacn_b 1453, rst_b 199, ph1d 176
+   outn1     1726   rst_b 196, ph1d 172, ph1d_b 162
+   i2sp       908   rst_b 107, ph2_b 98, rst 96
+   i2sn       908   rst_b 107, ph2_b 98, rst 96
+   vrefp     1726   dacn_b 165, dacp_b 164, rst_b 155
+   vrefn     1726   dacn_b 165, dacp_b 164, rst_b 155
+   vcm       7126   ph1d 736, ph1_b 630, rst_b 625
+   The pairs (i1sp/i1sn, i1bp/i1bn, i2sp/i2sn, vrefp/vrefn) match to the aF: the coupling is
+   common mode. vinp/vinn and outp1/outn1 differ, but those are driven nodes, and the DAC lines
+   are static when int2 samples outp1 (end of phi1d).
+
+5. Clock generator extracted (the standard-cell row with its wiring and junction capacitance),
+   2 MHz, 0.3 pF per output, as 11_clockgen.py. ns, schematic run in brackets (clockgen.txt).
+   corner              no 1->2        no 2->1         bp ph1         bp ph2  IDD uA
+   tt_27C_3v3    10.13 ( 4.40)  10.00 ( 4.40)   7.46 ( 3.58)   7.54 ( 3.58)    24.9
+   ss_85C_3v0    19.10 ( 7.79)  18.87 ( 7.79)  14.12 ( 6.41)  14.25 ( 6.41)    22.2
+   ff_0C_3v6      6.32 ( 2.94)   6.23 ( 2.94)   4.64 ( 2.36)   4.69 ( 2.36)    27.9
+   sf_27C_3v3    10.28 ( 4.67)  10.19 ( 4.67)   7.16 ( 3.45)   7.26 ( 3.45)    24.8
+   fs_27C_3v3    10.48 ( 4.37)  10.31 ( 4.37)   8.12 ( 3.90)   8.19 ( 3.90)    24.9
+   5 MHz tt_27C_3v3   phi1 rise to phi1d fall  87.0 ns (the time OTA1 has to settle; it needs 49 ns at ss)
+   5 MHz ss_85C_3v0   phi1 rise to phi1d fall  76.2 ns (the time OTA1 has to settle; it needs 49 ns at ss)
+

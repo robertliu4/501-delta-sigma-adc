@@ -989,6 +989,13 @@ def std_cell(lib, cell):
         _SC_SRC.read(str(SC_DIR / "gds" / "gf180mcu_fd_sc_mcu7t5v0.gds"))
     tgt = lib.ly.create_cell(name)
     tgt.copy_tree(_SC_SRC.cell(name))
+    # drop the cell's own pin texts (I, ZN, ...): once the row is flattened they would name
+    # the row's nets in place of its own labels
+    for li in lib.ly.layer_indexes():
+        sh = tgt.shapes(li)
+        texts = [x for x in sh.each() if x.is_text()]
+        for x in texts:
+            sh.erase(x)
     from lay import Cell
     from collections import defaultdict
     c = Cell.__new__(Cell)
