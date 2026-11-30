@@ -1,0 +1,118 @@
+System-level analysis of the 2nd-order 1-bit Boser-Wooley loop (model/dsm_system.py)
+N = 65536, OSR 128, Hann window; SQNR power-averaged over 16 tones (BW/6 .. BW/2.5); -6 dBFS = 0.5 Vref peak; a1 = a2 = 0.5
+
+1) linear theory vs the bit-true loop, -6 dBFS
+   identity check: with E = v - (2/a2) x2, v[n] = u[n-2] + E[n] - 2E[n-1] + E[n-2] holds to 1.3e-15 (the z-domain algebra is exact; only the statistics of E are assumed)
+   in-band noise gain of (1 - z^-1)^2: 5.6695e-10 (closed form 5.6695e-10; ~ pi^4 / (5 OSR^5) = 5.6700e-10)
+   textbook theory (k a2 = 2, white E with Delta^2/12 = 1/3):   SQNR  88.2 dB
+   bit-true simulation:                                          SQNR  84.8 dB (16 tones span 2.3 dB)
+   measured comparator gain: k a2 = 1.25 (design point 2.00, i.e. 0.63 of nominal); error power 0.306 (vs 1/3)
+   with the measured k, D(1) = k a1 a2 = 0.63: in-band NTF power +4.1 dB; error power -0.4 dB
+   theory with the measured gain and error power:                SQNR  84.5 dB (-0.3 dB from the simulation)
+   with E defined at the design gain instead, its power is 0.552 and it is correlated with the input, so the textbook 1/3 does not apply either way
+   |NTF| at the band edge -64.4 dB; out of band |NTF(fs/2)| = 4.0 (12 dB) at the design gain, 1.89 at the measured gain
+
+2) SQNR vs input (OSR 128): simulation, textbook theory, theory with the measured gain
+   input    sim   textbook  measured-k   k a2   error power   |x1|max  |x2|max
+   -60.0   31.2     34.2       32.6      1.50    0.273       0.83     0.67
+   -40.0   52.1     54.2       52.2      1.48    0.288       0.85     0.67
+   -30.0   62.9     64.2       62.2      1.48    0.290       0.88     0.68
+   -20.0   73.4     74.2       72.2      1.47    0.290       0.98     0.72
+   -15.0   78.5     79.2       77.1      1.46    0.289       1.09     0.79
+   -10.0   82.8     84.2       81.6      1.39    0.295       1.14     0.81
+    -8.0   83.8     86.2       83.1      1.33    0.300       1.24     0.89
+    -6.0   84.6     88.2       84.5      1.25    0.306       1.37     1.05
+    -5.0   84.7     89.2       85.1      1.20    0.309       1.44     1.17
+    -4.0   84.2     90.2       85.6      1.14    0.311       1.52     1.34
+    -3.0   82.6     91.2       85.9      1.05    0.314       1.60     1.64
+    -2.0   79.2     92.2       85.5      0.91    0.327       1.65     2.06
+    -1.5   76.2     92.7       84.8      0.81    0.343       1.66     2.30
+    -1.0   72.4     93.2       83.2      0.67    0.377       1.67     2.92
+   The measured-gain theory is within 1.5 dB of the simulation from -60 to -4 dBFS. The textbook line
+   is 1-3 dB high at low levels and 3.4 dB high at -6 dBFS, because the gain falls as the input grows;
+   above -4 dBFS it misses the overload altogether. |x2| passes 1.6 V only above -3 dBFS.
+
+   SQNR vs OSR at -6 dBFS (OSR 128 is the design)
+   OSR  order   sim   textbook  measured-k
+    32    2    54.9     58.1       54.4
+    64    2    70.1     73.2       69.5
+   128    2    84.8     88.2       84.5
+   256    2    99.7    103.3       99.6
+    32    1    38.2     35.7       37.7
+    64    1    46.8     44.8       46.7
+   128    1    55.6     53.8       55.8
+   256    1    64.6     62.8       64.9
+   slope: 2nd order 14.9 dB per doubling (theory 15.1), 1st order 8.8 (theory 9.0); 1st-order measured k = 1.22 (design 1)
+
+3) capacitor-ratio errors: SQNR at -6 and -2 dBFS, swing at -2 dBFS (worst case for the op-amp)
+   case                                 error   SQNR -6   theory -6   k a1 a2   SQNR -2   |x1|max -2   tone gain
+   a1 (Ci1 vs Cs1 and Cdac1)             -20 %     84.1      83.6      0.547      78.8       1.32       1.000
+   a1 (Ci1 vs Cs1 and Cdac1)             -10 %     85.1      84.3      0.599      79.2       1.47       1.000
+   a1 (Ci1 vs Cs1 and Cdac1)              -5 %     85.2      84.5      0.617      79.1       1.54       1.000
+   a1 (Ci1 vs Cs1 and Cdac1)              +0 %     84.8      84.5      0.627      79.2       1.65       1.000
+   a1 (Ci1 vs Cs1 and Cdac1)              +5 %     84.3      84.5      0.634      78.9       1.79       1.000
+   a1 (Ci1 vs Cs1 and Cdac1)             +10 %     83.9      84.4      0.635      77.8       1.88       1.000
+   a1 (Ci1 vs Cs1 and Cdac1)             +20 %     83.2      84.0      0.623      74.9       2.07       1.000
+   b2/a2 (Cdac2 vs Cs2)                  -20 %     82.3      83.6      0.610      72.9       1.81       1.000
+   b2/a2 (Cdac2 vs Cs2)                  -10 %     83.9      84.4      0.636      77.3       1.72       1.000
+   b2/a2 (Cdac2 vs Cs2)                   -5 %     84.4      84.5      0.634      78.7       1.67       1.000
+   b2/a2 (Cdac2 vs Cs2)                   +0 %     84.8      84.5      0.627      79.2       1.65       1.000
+   b2/a2 (Cdac2 vs Cs2)                   +5 %     85.1      84.5      0.617      79.4       1.64       1.000
+   b2/a2 (Cdac2 vs Cs2)                  +10 %     85.1      84.4      0.603      79.1       1.63       1.000
+   b2/a2 (Cdac2 vs Cs2)                  +20 %     84.5      83.9      0.566      78.9       1.65       1.000
+   input/DAC weight (Cs1 vs 2 Cdac1)     -20 %     84.0      83.2      0.664      84.2       1.53       0.800
+   input/DAC weight (Cs1 vs 2 Cdac1)     -10 %     84.5      83.9      0.647      82.7       1.63       0.900
+   input/DAC weight (Cs1 vs 2 Cdac1)      -5 %     84.1      84.3      0.638      80.9       1.67       0.950
+   input/DAC weight (Cs1 vs 2 Cdac1)      +0 %     84.8      84.5      0.627      79.2       1.65       1.000
+   input/DAC weight (Cs1 vs 2 Cdac1)      +5 %     84.7      84.8      0.617      76.8       1.65       1.050
+   input/DAC weight (Cs1 vs 2 Cdac1)     +10 %     85.1      85.0      0.607      74.0       1.66       1.100
+   input/DAC weight (Cs1 vs 2 Cdac1)     +20 %     84.6      85.4      0.584      63.6       1.72       1.200
+   a2 with b2 (Ci2): -20 %: 0 of 65536 bits differ, x2 scales x0.80; +20 %: 0 of 65536 bits differ, x2 scales x1.20
+   (a2 only scales x2: the comparator sees its sign. It sets OTA2's swing and how big the comparator's
+   own errors are next to x2, section 4.)
+   worst SQNR at -6 dBFS for a +-10 % error in a1 or b2/a2: 83.9 dB (-0.9 dB vs nominal 84.8 dB)
+   Why so flat: the comparator gain moves against a1 (k a1 a2 = D(1) stays near 0.63), so the in-band
+   NTF barely changes. What a +10 % a1 does cost is swing: |x1| at -2 dBFS goes from 1.65 to 1.88 V,
+   past the +-1.6 V OTA1 was checked over. A gain error (input vs DAC weight) moves the overload point.
+
+4) comparator errors referred to x2 (x2 rms 333 mV, max 1057 mV at -6 dBFS), SQNR at -6 dBFS
+   offset         0 mV  84.8    1 mV  84.8    3 mV  84.7   10 mV  84.7   30 mV  84.6  100 mV  84.8  300 mV  84.5
+   hysteresis     0 mV  84.8    1 mV  84.8    3 mV  84.7   10 mV  84.4   20 mV  83.8   30 mV  83.0   50 mV  81.6  100 mV  78.4
+   noise (rms)    0 mV  84.8    1 mV  84.8    3 mV  84.7   10 mV  84.7   30 mV  84.1  100 mV  80.7
+   Offset only shifts x2 by vos: x2 - vos obeys the same recursion, so it is a different initial
+   state and costs nothing (it does use OTA2 swing). Noise is shaped like E. Hysteresis is not:
+   the first comparator's 20-50 mV (NAND latch, PLAN §3.5) costs -0.9 to -3.2 dB;
+   the fixed one resolves 30 uV, which costs nothing measurable.
+
+5) DC inputs from -0.95 to +0.95 Vref (407 levels), in-band tones (3-bin) and noise in dBFS
+   reference: the -6 dBFS sine leaves -90.8 dBFS of in-band noise; kT/C alone is -89.3 dBFS (273 uV rms per sample, Cs1 + Cdac1, +50 % op-amp)
+   ideal             worst tone  -77.2 dBFS at u = +0.7350; within +-0.5 Vref  -82.7 dBFS at -0.4550; levels above -90 dBFS: 88
+   with kT/C dither  worst tone  -85.9 dBFS at u = -0.7950; within +-0.5 Vref  -87.3 dBFS at +0.0032; levels above -90 dBFS: 12
+   levels still above -90 dBFS with kT/C: -0.92, -0.895, -0.85, -0.81, -0.8, -0.795, -0.003162, +0.003162, +0.555, +0.795, +0.805, +0.83
+   u = +0.00 (PLAN §6 check): ideal tone  -254.0 dBFS, noise  -234.8; with kT/C tone  -94.5, noise  -86.0
+   u = +0.25 (PLAN §6 check): ideal tone  -252.1 dBFS, noise  -232.8; with kT/C tone -100.3, noise  -87.7
+   u = -0.25 (PLAN §6 check): ideal tone  -256.3 dBFS, noise  -237.2; with kT/C tone  -99.0, noise  -87.6
+   DC transfer: |mean(v) - u| <= 4.9e-05 over the sweep (the integrator residue / N)
+   The ideal loop is periodic at most DC levels (no in-band content) but has in-band idle tones at some.
+   The chip's own kT/C noise breaks most of them up (that is what the silicon will show); the ones left
+   are near-zero inputs (the tone frequency scales with u) and near +-0.8 Vref, close to overload.
+
+6) error budget at -6 dBFS, fs 2 MHz: each error alone, as an SNR (dB); spec floor vs built
+   source                                                     floor    built   basis
+   quantisation, ideal loop                                     84.8     84.8   bit-true model
+   kT/C of Cs1 + Cdac1, +50 % op-amp noise                      83.3     83.3   4kT(Cs1+Cdac1)/Cs1^2 x 1.5 / OSR; OTA1's own 6.5 uV is 11 % of the kT/C power
+   OTA1 DC gain (40 dB floor / 66 dB built)                     91.5      --    leaky integrator, dsm_model
+   OTA1 settling at 2 MHz (6 MHz, 30 V/us / 54 MHz, 53 V/us)     --       --    single pole + slew, beta 0.47
+   capacitor ratios +-10 % (a1, b2/a2)                          91.1      --    section 3; built: MOM unit arrays, extraction must confirm
+   comparator (1 mV hysteresis / 30 uV)                          --       --    section 4
+   reference loading (separate DAC caps)                       104.0    104.0   HD3 <= -104 dBc, ref_loading.txt
+   clock jitter, 1 ns rms, tone at the band edge               107.3    107.3   -20 log(2 pi f sigma) + 10 log OSR
+   power sum                                                    80.2     80.9
+   model, all at once (the floor run also has a1 +10 %)         81.1     81.5
+     same at fs = 5 MHz                                         81.1     81.4
+   transistor level, standard-cell clocks, tt: SNDR 85.2 dB, 81.1 dB with kT/C
+   transistor level, ideal clock phases, 5 corners: 80.6-81.9 dB with kT/C
+   '--' = below the model's resolution (< 0.1 dB); for the capacitor ratios, unknown until extraction.
+   Quantisation and kT/C set the result. At the spec floor
+   the op-amp gain and a 10 % ratio error each cost under 1 dB; as built, nothing else is measurable.
+   The power sum and the all-at-once run differ by the +-0.5 dB scatter of the quantisation noise.
