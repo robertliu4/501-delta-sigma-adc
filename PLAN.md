@@ -71,6 +71,26 @@ Tiny Tapeout **TTGF26c**, closes **Mon Dec 7 2026, 20:00 UTC (12:00 PST)**. Solo
   - Settling, the comparator, the references (−104 dBc) and 1 ns of clock jitter (107 dB) are negligible.
   - Power sum: 80.2 dB at the spec floor, 80.9 dB as built. The model with everything at once gives 81.1 / 81.5 dB. The transistor level gives 81.1 dB at tt.
 
+**Hand calculations vs simulation (Nov 29):** `sim/ngspice/13_hand_calc.py` → `sim/results/hand_calc.txt`, `hand_calc.png`.
+- **Method.**
+  - Every device parameter comes from a single-transistor sweep at that device's own W, L, current and terminal voltages (the gm/ID lookup).
+  - The node voltages are solved by hand, body effect included, and the circuit equations are written out.
+  - Clock timing comes from the standard-cell liberty file.
+- **Results.** 30 rows, each compared with the existing results files.
+  - OTA1:
+    - gm, DC gain (88.4 vs 88.5 dB), GBW, crossover, phase margin (77.8° vs 77.2°), slew rate, settling (44.7 vs 44.4 ns) and 1/f noise all agree within 5 %;
+    - thermal noise is 13 % low with the textbook γ = 2/3 (BSIM's γ is 0.70–0.80).
+  - Bias: 10.0 µA, and every one of the nine PVT cases within 1 point.
+  - Real-bias OTA currents within 1 %; output CM offsets within 0.8 mV; Vref in operation 1.98 V; chip supply 224 vs 225 µA.
+  - Comparator regeneration τ: 32 vs 37 ps.
+- **What the hand calculation taught:**
+  - The integrator step first kicks OTA1's output the wrong way, −0.51 V through Ci, so the OTA slews 1.26 V, not 0.75 V.
+  - The fold-node pole makes the linear tail faster: 4.2 ns vs 4.9 ns for a single pole.
+  - The long input pair has an fT of only 176 MHz, which costs 4° of phase margin.
+  - The beta multiplier sits at gm·R = 0.83, in moderate inversion, between the square-law (1.0) and weak-inversion (ln 4) values. Its +29 % at 85 °C lies between those two limits (+44 %, +25 %).
+  - The StrongARM regenerates around 1.53 V with its input pair in triode, which degenerates the cross-coupled NMOS by 1.7×.
+- **Finding 14:** the PDK's standard-cell spice netlist has no junction capacitance or wiring, so the clock generator will be about 2.2× slower in silicon than simulated. It still fits.
+
 **Not done, and blocking layout:** Docker/OrbStack plus IIC-OSIC-TOOLS (xschem, Magic, KLayout, netgen) are still not installed (§12).
 
 **Findings that shape this plan**
@@ -87,9 +107,10 @@ Tiny Tapeout **TTGF26c**, closes **Mon Dec 7 2026, 20:00 UTC (12:00 PST)**. Solo
 | 8 | The precheck runs **KLayout DRC only (no LVS)**, plus antenna and structural checks. | `tt-support-tools/precheck` | Run netgen LVS yourself, per block and at the top level. |
 | 9 | **Shared input/DAC caps distort only through the reference charge that survives into the next cycle.** Because v² = 1, the immediate kick is a linear gain error. More decap makes it *worse* (slower recovery). Separate DAC caps draw the same charge every cycle and are clean at any ladder current. | `model/ref_loading.py` | Separate DAC caps, Cdac = Cs/2 on a 2 V spread (+1.8 dB kT/C). Decap can then be sized for noise only. |
 | 10 | **A NAND SR latch hung directly on the StrongARM outputs gave it 20–50 mV of hysteresis**, because the NAND gates load outp and outn differently depending on the stored state. | `12_comparator.py` | Matched inverters, then a NOR SR latch. It now resolves ±30 µV in ≤ 1.1 ns at every corner. |
-| 11 | **GF180 delay cells are short** (`dlyd_1` is about 1.3 ns at ff). Standard cells make loop transients about 4× slower per cycle when run alone (82 min for 4,160 cycles); five such runs in parallel didn't finish in 7 h. | `11_clockgen.py`; the run times | Chains of 3 + 2 `dlyd_1`. Corner sweeps of the loop use ideal clock phases; the standard-cell clocks get single tt runs (`10_modulator.py --clkgen`). |
+| 11 | **GF180 delay cells are short** in the PDK's cell netlist (`dlyd_1` is about 1.3 ns at ff; but see finding 14: the liberty file says 2.2× longer). Standard cells make loop transients about 4× slower per cycle when run alone (82 min for 4,160 cycles); five such runs in parallel didn't finish in 7 h. | `11_clockgen.py`; the run times | Chains of 3 + 2 `dlyd_1`. Corner sweeps of the loop use ideal clock phases; the standard-cell clocks get single tt runs (`10_modulator.py --clkgen`). |
 | 12 | **The textbook linear model is 3.4 dB optimistic for this loop.** The 1-bit comparator's effective gain is 0.63 of the design value k·a2 = 2, which raises the in-band NTF by 4.1 dB. With the measured gain, the linear model is within 0.3 dB of simulation. | `dsm_system.py` (1, 2) | Quote the simulated 85 dB as the ideal SQNR, not 88 dB, and budget against it. |
 | 13 | **DC inputs give in-band idle tones**, up to −77 dBFS in the ideal loop. The chip's own kT/C noise breaks most of them up: the worst is −86 dBFS, at near-zero inputs and around ±0.8 Vref. | `dsm_system.py` (5) | Normal for a 2nd-order 1-bit loop, and sine-input SNDR is unaffected. IN_SEL's ±Vref/4 levels are clean (≤ −99 dBFS). A DC sweep on silicon should show tones only near those levels. |
+| 14 | **The PDK's standard-cell spice netlist is about 2.2× faster than its liberty file.** One `dlyd_1` is 3.36 ns in the tt 3.3 V liberty and 1.55 ns from the netlist. The netlist instantiates `nfet_05v0`/`pfet_05v0` with ad = as = pd = ps = 0, so there is no junction capacitance and no wiring; adding junction areas alone gives 1.91 ns. This probably explains much of finding 7 (silicon 2–3× slower than simulation). | `13_hand_calc.py` (clocks) | Plan for the clock generator being 2.2× slower than `clockgen.txt`: non-overlap 9.2 ns and bottom-plate advance 7.6 ns at tt. At ss and 5 MHz each phase shrinks from 88.5 ns to about 75 ns, still above OTA1's 49 ns settling. At 2 MHz it doesn't matter. Extract the clock generator with the cells' parasitics after layout (§6). |
 
 ---
 
@@ -356,13 +377,14 @@ Run every row at tt_27C_3v3, ss_85C_3v0, ff_0C_3v6, sf and fs, unless the row sa
 | OTA1 CMFB | CM step and CM loop gain/phase | PM > 60°, output CM within ±50 mV of VCM over the swing. **Done:** in the loop the CM converges from the op point in about 15 cycles with no ringing, and stays within VDD/2 ± 13 mV (`modulator.txt`). No AC loop-gain run, since an SC loop needs PSS/PAC, which ngspice lacks. |
 | OTA1 | Integrator transient with real switches: a1 error, settling at fs = 5 MHz | Gain error < 10 %, residual nonlinearity well below the model's 85 dB |
 | Comparator | Offset (Monte Carlo), metastability at 1 mV, kickback | Decides 1 mV within T/2 at ss; offset < 50 mV. **Done:** ±30 µV in ≤ 1.1 ns; kickback 6 mV. Monte Carlo is still open. |
-| Clocks | Non-overlap time across corners | ≥ 2 ns everywhere, both orders correct. **Done:** ≥ 2.9 ns (strict TG-off thresholds) (`clockgen.txt`). |
+| Clocks | Non-overlap time across corners | ≥ 2 ns everywhere, both orders correct. **Done:** ≥ 2.9 ns (strict TG-off thresholds) (`clockgen.txt`). The PDK's cell netlist is about 2.2× fast (finding 14), so the real values are larger; settling still fits. |
 | References | Droop and settling under the per-cycle charge kicks; noise | Model says distortion ≥ 85 dB down. **Done in the model:** separate DAC caps give ≤ −104 dBc (`ref_loading.txt`). |
 | Loop | Transistor-level transient, 4,096–8,192 cycles, sine at −6 dBFS, FFT | ≥ 75 dB at tt, ≥ 70 dB at corners. **Done (ideal clock phases and ladder):** 83.9–87.6 dB, or 80.6–81.9 dB with kT/C. With the standard-cell clocks, tt, 4,096 bits: 85.2 dB, or 81.1 dB with kT/C. |
 | Loop | Idle channel (input shorted), DC inputs ±Vref/4 | Bit density as expected; no idle tones above −90 dBFS in band. **Done in the model** (`dsm_system.txt` (5)): with the chip's kT/C noise, idle is −94.5 dBFS and ±Vref/4 is ≤ −99 dBFS. Elsewhere tones reach −86 dBFS (finding 13). Transistor level is still open. |
 | System | z-domain theory vs the bit-true loop; capacitor-ratio, comparator and DC tolerances; error budget | **Done in the model** (`dsm_system.txt`): see §0 and findings 2, 12 and 13 |
 | Loop | Startup from rst_n, overload recovery (0 dBFS burst, then −6 dBFS) | Recovers within 100 cycles |
-| Post-layout | OTA1 step and one loop run at tt/ss/ff with extracted C | ≥ 70 dB |
+| Hand vs sim | Hand calculation of every block's key numbers against its simulation | **Done** (`hand_calc.txt`): agreement within 5 % except where a stated mechanism explains it. |
+| Post-layout | OTA1 step and one loop run at tt/ss/ff with extracted C. Extract the clock generator with the standard cells' own parasitics (finding 14). | ≥ 70 dB; phases still non-overlapping with ≥ 49 ns of settling at ss, 5 MHz |
 
 - **Long transients:** with ideal clock phases, 8,259 cycles take about 40 min per corner (5 corners run in parallel). With the standard-cell clock generator, 4,160 cycles take 82 min for a single run; don't run several in parallel.
   - Speed up the clock generator with XSPICE digital models if it has to be in every run.
@@ -432,7 +454,7 @@ Each stage has its own evidence file, so every number on a slide traces back to 
 | 2 | Theory and architecture | Why ΔΣ, 2nd order, 1 bit and OSR 128, and the rejected options | §3.1, `dsm_model.py` (2) | done |
 | 3 | z-domain analysis | The loop equations, STF = z⁻² and NTF = (1 − z⁻¹)²; textbook vs simulated SQNR and the measured comparator gain | `dsm_system.py` (1, 2) | done Nov 29 |
 | 4 | Error budget → block specs | Each error alone and summed; OTA1 gain, GBW, SR and Cs; ratio and comparator tolerances | `dsm_model.py` (3–6), `dsm_system.py` (3, 4, 6) | done Nov 29 |
-| 5 | Blocks to spec | A hand calculation, then a simulation, for each block: OTA1 (gm/ID), CMFB, comparator, clocks, references and bias | `08_ota_fc.py`, `09_gmid_points.py`, `11_clockgen.py`, `12_comparator.py`, `ref_loading.py`, `07_bias.py` | sims done; the hand-calculation vs simulation table is still to write |
+| 5 | Blocks to spec | A hand calculation, then a simulation, for each block: OTA1 (gm/ID), CMFB, comparator, clocks, references and bias | `13_hand_calc.py` (30 rows, hand vs sim), `08_ota_fc.py`, `09_gmid_points.py`, `11_clockgen.py`, `12_comparator.py`, `ref_loading.py`, `07_bias.py` | done Nov 29 |
 | 6 | Full loop at transistor level | The bitstream spectrum vs the model | `10_modulator.py` | done |
 | 7 | PVT corners | Every block and the loop at tt, ss, ff, sf and fs | as above | done |
 | 8 | Monte Carlo | Mismatch. Comparator offset is free in the loop (`dsm_system.py` (4)) and OTA offset is a DC offset, so this mostly checks offset and that nothing breaks. Needs the `X` mismatch wrappers. | — | open |
@@ -531,6 +553,7 @@ sim/ngspice/             ngspice decks generated from Python (GF180 models via c
   10_modulator.py        transistor-level modulator transient, 8,192 bits at 5 corners (about 35 min, parallel)
   11_clockgen.py         standard-cell non-overlap clock generator, 5 corners, 2 and 5 MHz
   12_comparator.py       StrongARM + NOR latch: decision time, hysteresis, kickback
+  13_hand_calc.py        hand calculation of every block vs its simulation (gm/ID lookups, liberty timing) -> results/hand_calc.*
   02/03/04/06_*.py       PLL VCO, dividers, prescaler, charge pump (archived)
 sim/results/             plots and tables
 xschem/                  schematics: make_schematics.py writes *.sch/*.sym + png/, checks them against dsm_net.py
@@ -544,6 +567,7 @@ brew install ngspice
 cd model && ../.venv/bin/python dsm_model.py && ../.venv/bin/python dsm_system.py && ../.venv/bin/python ref_loading.py
 cd ../sim/ngspice && ../../.venv/bin/python 08_ota_fc.py && ../../.venv/bin/python 09_gmid_points.py
 ../../.venv/bin/python 11_clockgen.py && ../../.venv/bin/python 12_comparator.py
+../../.venv/bin/python 13_hand_calc.py          # after 08, 10, 11, 12 and 07: reads their results
 ../../.venv/bin/python 10_modulator.py          # or: 10_modulator.py tt_27C_3v3
 cd ../../xschem && ../.venv/bin/python make_schematics.py
 cd ../../layout && ../.venv/bin/python make_dummy_gds.py

@@ -1,0 +1,127 @@
+Hand calculations vs simulation, block by block (sim/ngspice/13_hand_calc.py)
+Device parameters come from single-transistor sweeps at each device's own W, L, current and
+terminal voltages (the gm/ID lookup); the circuit equations are written out by hand. Clock
+timing comes from the tt / 25 C / 3.3 V liberty file. Simulated numbers come from the results
+files (tt, 27 C, 3.3 V); only the comparator's regeneration sweep is new.
+
+block              quantity                           hand      sim unit   sim−hand   hand calculation
+OTA1               input-pair gm                       296      295 µS         -0 %   gm/ID = 14.8 read off the L = 2 µm curve at 20 µA, VSB = 0.69 V
+OTA1               DC gain                            88.4     88.5 dB         +0.1   gm1 · [(gm+gmb)5 ro5 (ro3 ∥ ro1)] ∥ [(gm+gmb)n5 ron5 ron3]
+OTA1               unity-gain frequency               65.6     63.4 MHz        -3 %   gm1 / 2π(0.70 pF + 19 fF of cascode drains)
+OTA1               loop crossover (β = 0.59)          38.7     37.9 MHz        -2 %   β · GBW
+OTA1               phase margin                       77.8     77.2 °          -0.6   90° − 8.3° (fold node: gm5 / 2π·166 fF = 267 MHz) − 3.9° (input pair: atan(ω|Cdg|/gm1), fT = 176 MHz)
+OTA1               slew rate (diff.)                  52.5     53.4 V/µs       +2 %   (I_tail/2)(1/C_eff,on + 1/C_eff,off) = 20 µA (1/0.784 + 1/0.740 pF): the off device's Cgg drops to 126 fF
+OTA1               output kick at the input edge    -0.512   -0.546 V          +7 %   −ΔVin · Cs/(Cs+Cp+Cgg+Ci∥CL) · Ci/(Ci+CL), ΔVin = 1.5 V: the wrong way, through Ci
+OTA1               linear settling τ                  4.24     4.05 ns         -5 %   slow root of s² + ωp2 s + ωp2 ωc (one pole alone: 4.94 ns); sim: fit to the tail
+OTA1               0.1 % settling, 0.75 V step        44.7     44.4 ns         -1 %   slew 1.26 V (step + kick) in 19.8 ns, then 24.9 ns linear
+OTA1               output swing (diff. peak)          2.34     2.45 V          +5 %   2 · min(VDD − Vdsat,p3 − Vdsat,p5 − VCM, VCM − Vdsat,n3 − Vdsat,n5); sim: gain ≥ 40 dB
+OTA1               thermal noise in band              1.07     1.21 µV        +13 %   2 · (8kT/3) / gm1 · (1 + gm,p3/gm1 + gm,n3/gm1) · 7.8 kHz with γ = 2/3; BSIM's own γ gives 1.14 µV
+OTA1               1/f noise in band                  5.92     5.85 µV         -1 %   each device's own 1/f density, referred by (gm_x/gm1)², integrated 10 Hz–7.8 kHz
+OTA1 on real bias  tail current                         41       41 µA         +0 %   the bias mirrors with each copy's own VDS (channel-length modulation)
+OTA1 on real bias  bottom-source current              20.3     20.3 µA         +0 %   I_top − I_tail/2: the CMFB moves vbn until this holds
+CMFB               output CM error kept per cycle    0.667    0.712            +7 %   Cc / (Cc + Cs_cm) = 0.2 / 0.3 from charge sharing; sim: fit to the start-up transient
+CMFB               OTA1 output CM − VCM               3.24        4 mV      +0.8 mV   vbn − vbn0: the gate shift the bottom sources need off their replica's VDS
+CMFB               OTA2 output CM − VCM               11.3     10.5 mV      -0.8 mV   same, OTA2 at 1/4 width
+Comparator         regeneration τ                     32.2     37.1 ps        +15 %   C_node / (gm3/(1 + gm3/gds1) + gm5 − go) at the metastable point, C_node = 11.6 fF
+Clocks             one dlyd_1 delay (rising)          3.36     1.55 ns        -54 %   liberty table (cells characterised from extracted layout) vs the PDK's cell netlist
+Clocks             non-overlap                        9.17      4.4 ns        -52 %   NOR2 + 3 dlyd_1 + inv_4 from the liberty tables, 20 %/80 % TG-off points
+Clocks             bottom-plate advance               7.57     3.58 ns        -53 %   two dlyd_1 falling delays
+Clocks             supply current, 2 MHz              15.8     19.2 µA        +21 %   8 outputs × 0.3 pF × VDD × fs (no internal power)
+Clocks             supply current, 5 MHz              39.6       48 µA        +21 %   same
+References         VREFP − VREFN in operation         1.98     1.98 V          -0 %   2 V − I_dac (Z_PP + Z_NN − 2Z_PN), I_dac = Cdac · 1 V · fs = 0.60 µA
+Bias               reference current                    10       10 µA         -0 %   solve VGS1(I) = VGS2(I) + I·R on the device curves, R = 8.09 kΩ from the model card
+Bias               current at 0 °C                   -12.2    -12.2 %       +0.0 pt   same solve at 0 °C
+Bias               current at 85 °C                     29       29 %       -0.0 pt   same solve at 85 °C
+Bias               current at ff, 0 °C, 3.6 V           21       22 %       +1.0 pt   same solve, ff devices and the res_ff sheet (800 Ω/sq)
+Bias               current at ss, 85 °C, 3.0 V       -1.44     -1.5 %       -0.1 pt   same solve, ss devices and the res_ss sheet (1200 Ω/sq)
+Chip               supply current (ideal clocks)       224      225 µA         +0 %   ladder 30 + OTA1 2·I_top + OTA2 2·I_top + bias branches + startup
+
+The larger gaps, and why:
+  thermal noise    The hand uses the textbook γ = 2/3. BSIM's γ for these devices, read off each one's
+                   own noise sweep, is 0.80 / 0.73 / 0.70 (input / top / bottom); with those the hand gives 1.14 µV.
+  comparator τ     The hand is the growth rate at the exact metastable point. In the transient the latch
+                   regenerates while its outputs are still falling toward that point and the PMOS pair is
+                   still turning on, so the measured slope is a little slower.
+  CMFB per cycle   Charge sharing between Cc and Cs_cm alone gives 2/3; the transistor-level loop keeps
+                   0.71 of the error each cycle. Not traced further: 7 % on a start-up transient that is
+                   over in 10 cycles (5 µs) does not matter.
+  output swing     Different criteria: the hand gives the edge of saturation, the sim where the small-
+                   signal gain falls below 40 dB, which is a little past it.
+  clock cells      Not a hand-calculation error. The liberty file says one dlyd_1 takes 3.36 ns; the PDK's
+                   spice netlist of the same cell gives 1.55 ns (0.46x). That netlist instantiates nfet_05v0 /
+                   pfet_05v0 with ad = as = pd = ps = 0, so it has no junction capacitance and no wiring.
+                   Adding junction areas for a 0.6 µm diffusion takes it to 1.91 ns; the rest is presumably
+                   the layout wiring the liberty characterisation includes. The liberty is what the digital
+                   flow signs off with, so plan for the clock generator in silicon being about
+                   2.2x slower than 11_clockgen.py says: non-overlap 9.2 ns and bottom-plate
+                   advance 7.6 ns at tt (sim 4.4 / 3.6 ns). Both only get safer; the cost is settling time,
+                   covered in PLAN.md finding 14.
+  clock current    C·V·f of the 0.3 pF loads only; the cells' own internal nodes draw the rest.
+
+OTA1 bias point by hand (sizing bench: ideal 40 uA tail, 20 uA bottom):
+  vcn = VGS(ncas/16, 20 uA, diode) = 1.391 V   vcp = VDD - VSG(pcas/16, 20 uA, diode) = 1.759 V
+  cascode node b1 = vcn - VGS(MN5) = 0.421 V   fold node f1 = vcp + VSG(MP5) = 2.869 V   tail node = VCM - VGS(M1) = 0.692 V
+  device   |VDS|    |VGS|   Vdsat      ID      gm   gm/ID    gm/gds     Cgg   Cdb+Cgdo   (sim op: |VDS|, gm)
+  m1       2.177    0.958   0.105    20.0uA  296.4uS   14.8       666    268fF    48.7fF   (2.175 V, 295.3 uS)
+  mt       0.692    0.890   0.213    40.0uA  321.0uS    8.0       248     30fF    11.9fF   (0.692 V, 320.0 uS)
+  mp3      0.431    1.177   0.303    40.0uA  182.0uS    4.6        79    901fF    69.5fF   (0.433 V, 181.3 uS)
+  mp5      1.219    1.109   0.178    20.0uA  204.5uS   10.2       211     26fF    14.7fF   (1.218 V, 203.0 uS)
+  mn5      1.229    0.970   0.168    20.0uA  206.8uS   10.3       159      6fF     4.7fF   (1.227 V, 205.3 uS)
+  mn3      0.421    0.999   0.279    20.0uA  106.9uS    5.3       302    489fF    22.6fF   (0.422 V, 106.2 uS)
+  R_up = 104.6 MΩ, R_down = 581.0 MΩ, R_out = 88.6 MΩ -> A0 = 26267 (88.4 dB)
+  phase: fold-node pole alone gives PM 81.7°; M1's |Cdg| = 83 fF adds 3.9° at fc
+  step bench: β = 0.535 (Cgg of M1 = 268 fF on the summing node), C_eff = 0.784 pF, one-pole τ = C_eff/(β gm1) = 4.94 ns, two-pole τ = 4.24 ns, V_lin = SR·τ = 0.223 V
+  slewing: C_eff 0.784 pF on the side whose input device is on, 0.740 pF on the other (both on: SR would be 51.0 V/µs)
+  the input edge kicks the output -0.512 V (sim -0.546 V), so the OTA slews 1.26 V for a 0.75 V step
+  swing: each side saturated from 0.447 to 2.819 V
+  noise: gm,p3/gm1 = 0.61, gm,n3/gm1 = 0.36; thermal floor 12.1 nV/√Hz differential (γ = 2/3); 1/f corner 46 kHz (sim 30.5 kHz, measured against a 1–3 MHz floor)
+  1/f by device (gate-referred at 1 kHz, slope, input-referred in band; device γ from its white floor):
+    M1/M2 input pair           47.8 nV/√Hz  f^-0.95   5.34 µV (sim 5.31)   γ 0.80
+    MP3/MP4 top sources        21.8 nV/√Hz  f^-1.09   1.65 µV (sim 1.53)   γ 0.73
+    MN3/MN4 bottom sources     48.7 nV/√Hz  f^-0.94   1.96 µV (sim 1.92)   γ 0.70
+
+Bias network by hand (tt): mirrors with channel-length modulation
+  core: 9.92 uA in M2, 10.03 uA in M1 (the MB4 copy runs at a higher VSD), gm1·R = 0.83 (square law 2(1 − 1/√K) = 1.00, weak inversion ln K = 1.39), gm/ID of MB1 = 10.2
+  vbt 0.893 V (10.02 uA), vbn0 0.998 V (10.02 uA), vbp 2.119 V (10.27 uA), vcn 1.391 V, vcp 1.750 V
+  OTA1: tail 40.97 uA, top 40.76 uA, bottom 20.28 uA, vbn - vbn0 = +3.2 mV
+  OTA2: tail 9.96 uA, top 10.18 uA, bottom 5.20 uA, vbn - vbn0 = +11.3 mV
+  bias branches 92.4 uA (startup leg 1.77 uA)
+
+Bias reference over PVT by hand (output mirror at VSD = VDD - 1 V, as in 07_bias.py):
+  case                R     hand      sim    hand Δ   sim Δ
+  tt_27C_3v3     8.09kΩ  10.02uA  10.00uA     +0.0%   +0.0%
+  ss_85C_3v0     9.23kΩ   9.87uA   9.85uA     -1.4%   -1.5%
+  ff_0C_3v6      6.68kΩ  12.12uA  12.20uA    +21.0%  +22.0%
+  sf_27C_3v3     8.09kΩ  10.17uA  10.16uA     +1.6%   +1.6%
+  fs_27C_3v3     8.09kΩ   9.88uA   9.86uA     -1.4%   -1.4%
+  tt_0C_3v3      8.33kΩ   8.79uA   8.78uA    -12.2%  -12.2%
+  tt_85C_3v3     7.70kΩ  12.92uA  12.90uA    +29.0%  +29.0%
+  tt_27C_3v0     8.09kΩ   9.90uA   9.87uA     -1.1%   -1.3%
+  tt_27C_3v6     8.09kΩ  10.15uA  10.18uA     +1.3%   +1.8%
+  textbook limits: square law I ∝ 1/(µR²), µ ∝ T^-1.5: -18 % at 0 °C, +44 % at 85 °C;
+                   weak inversion I = n·UT·ln K / R: -12 % at 0 °C, +25 % at 85 °C
+
+Comparator by hand, at the metastable point (clk high, inputs equal):
+  outp = outn = 1.531 V, a = b = 0.282 V, tail 0.103 V, 126 uA per side
+  C_node = drains 5.9 + cross-coupled gates (with Miller) 4.3 + inverter input 1.4 = 11.6 fF
+  gm3 328 uS degenerated by 1/gds1 = 1725 Ω (÷1.67) -> 196 uS; gm5 185 uS; go 20 uS -> τ = 32.2 ps
+  (ignoring the degeneration: C/(gm3 + gm5) = 22.7 ps)
+  simulated time to |outp − outn| = VDD/2 after the clock edge:
+    10 µV: 543 ps  30 µV: 500 ps  100 µV: 455 ps  300 µV: 415 ps  1000 µV: 372 ps  3000 µV: 332 ps  10000 µV: 288 ps
+    slope over 10 µV–1 mV gives τ = 37.1 ps; t_dec(1 mV) − t_dec(30 µV) in comparator.txt = 100 ps (hand τ·ln(1000/30) = 113 ps)
+  time available before the DAC switches: 245 ns = 6604 τ, so metastability needs |dv| < VDD·e^-6604: never
+
+Clocks by hand (liberty tt_025C_3v30, 0.3 pF per output):
+  dlyd_1 in a chain: 3.36 ns rising, 3.56 ns falling; NOR2 0.39 ns
+  the same cell from the PDK's spice netlist: 1.55 / 1.64 ns; with junction areas (0.6 µm diffusion) 1.91 / 2.00 ns
+  non-overlap = 10.80 ns (phi1 turns on) − 1.63 ns (phi2d off) = 9.17 ns
+
+References by hand:
+  ladder 21.67 kΩ, 33.33 kΩ, 33.33 kΩ, 21.67 kΩ; Z_PP = 17.40 kΩ, Z_PN = 4.27 kΩ
+  DAC charge per cycle per node 0.30 pC: kick 10 mV on 30 pF, recovery τ = Z_PP·C = 522 ns ≈ one period. The kick is the same every cycle, so it
+  shifts the reference (the gain) and does not distort; with shared caps it would depend on v.
+
+Hand-only checks (no simulated number to compare):
+  sampling switch Ron at VCM 1197 Ω (TG 2/4 µm), τ = 2·Ron·Cs1 = 1.20 ns: 200 τ in T/2 − 2 t_no
+  kT/C, both sides and both phases (the dsm_system.py convention, without its 1.5x op-amp allowance):
+    √(4kT(Cs1 + Cdac1))/Cs1 = 223 µV rms per sample, 19.7 µV in band (÷√OSR); OTA1's in-band noise, 6.0 µV, is 10 dB below it

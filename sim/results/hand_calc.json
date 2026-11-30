@@ -1,0 +1,327 @@
+{
+ "rows": [
+  {
+   "block": "OTA1",
+   "quantity": "input-pair gm",
+   "hand": 296.4376416363463,
+   "sim": 295.3,
+   "unit": "\u00b5S",
+   "gap": "-0 %",
+   "how": "gm/ID = 14.8 read off the L = 2 \u00b5m curve at 20 \u00b5A, VSB = 0.69 V",
+   "ratio": 0.9961622902204104
+  },
+  {
+   "block": "OTA1",
+   "quantity": "DC gain",
+   "hand": 88.38831775213674,
+   "sim": 88.5,
+   "unit": "dB",
+   "gap": "+0.1",
+   "how": "gm1 \u00b7 [(gm+gmb)5 ro5 (ro3 \u2225 ro1)] \u2225 [(gm+gmb)n5 ron5 ron3]",
+   "ratio": null
+  },
+  {
+   "block": "OTA1",
+   "quantity": "unity-gain frequency",
+   "hand": 65.58607110029324,
+   "sim": 63.4,
+   "unit": "MHz",
+   "gap": "-3 %",
+   "how": "gm1 / 2\u03c0(0.70 pF + 19 fF of cascode drains)",
+   "ratio": 0.9666686681543961
+  },
+  {
+   "block": "OTA1",
+   "quantity": "loop crossover (\u03b2 = 0.59)",
+   "hand": 38.69578194917301,
+   "sim": 37.9,
+   "unit": "MHz",
+   "gap": "-2 %",
+   "how": "\u03b2 \u00b7 GBW",
+   "ratio": 0.9794349174745125
+  },
+  {
+   "block": "OTA1",
+   "quantity": "phase margin",
+   "hand": 77.83576684970357,
+   "sim": 77.2,
+   "unit": "\u00b0",
+   "gap": "-0.6",
+   "how": "90\u00b0 \u2212 8.3\u00b0 (fold node: gm5 / 2\u03c0\u00b7166 fF = 267 MHz) \u2212 3.9\u00b0 (input pair: atan(\u03c9|Cdg|/gm1), fT = 176 MHz)",
+   "ratio": null
+  },
+  {
+   "block": "OTA1",
+   "quantity": "slew rate (diff.)",
+   "hand": 52.54682295643471,
+   "sim": 53.4,
+   "unit": "V/\u00b5s",
+   "gap": "+2 %",
+   "how": "(I_tail/2)(1/C_eff,on + 1/C_eff,off) = 20 \u00b5A (1/0.784 + 1/0.740 pF): the off device's Cgg drops to 126 fF",
+   "ratio": 1.0162365105169657
+  },
+  {
+   "block": "OTA1",
+   "quantity": "output kick at the input edge",
+   "hand": -0.5122815308187616,
+   "sim": -0.546077388999959,
+   "unit": "V",
+   "gap": "+7 %",
+   "how": "\u2212\u0394Vin \u00b7 Cs/(Cs+Cp+Cgg+Ci\u2225CL) \u00b7 Ci/(Ci+CL), \u0394Vin = 1.5 V: the wrong way, through Ci",
+   "ratio": 1.0659712602310347
+  },
+  {
+   "block": "OTA1",
+   "quantity": "linear settling \u03c4",
+   "hand": 4.244795990552287,
+   "sim": 4.0500271531489105,
+   "unit": "ns",
+   "gap": "-5 %",
+   "how": "slow root of s\u00b2 + \u03c9p2 s + \u03c9p2 \u03c9c (one pole alone: 4.94 ns); sim: fit to the tail",
+   "ratio": 0.9541158543692378
+  },
+  {
+   "block": "OTA1",
+   "quantity": "0.1 % settling, 0.75 V step",
+   "hand": 44.70945590534353,
+   "sim": 44.4,
+   "unit": "ns",
+   "gap": "-1 %",
+   "how": "slew 1.26 V (step + kick) in 19.8 ns, then 24.9 ns linear",
+   "ratio": 0.9930785132791887
+  },
+  {
+   "block": "OTA1",
+   "quantity": "output swing (diff. peak)",
+   "hand": 2.3386034062324246,
+   "sim": 2.45,
+   "unit": "V",
+   "gap": "+5 %",
+   "how": "2 \u00b7 min(VDD \u2212 Vdsat,p3 \u2212 Vdsat,p5 \u2212 VCM, VCM \u2212 Vdsat,n3 \u2212 Vdsat,n5); sim: gain \u2265 40 dB",
+   "ratio": 1.0476338114751316
+  },
+  {
+   "block": "OTA1",
+   "quantity": "thermal noise in band",
+   "hand": 1.0717601541238433,
+   "sim": 1.214084016862095,
+   "unit": "\u00b5V",
+   "gap": "+13 %",
+   "how": "2 \u00b7 (8kT/3) / gm1 \u00b7 (1 + gm,p3/gm1 + gm,n3/gm1) \u00b7 7.8 kHz with \u03b3 = 2/3; BSIM's own \u03b3 gives 1.14 \u00b5V",
+   "ratio": 1.1327945083521047
+  },
+  {
+   "block": "OTA1",
+   "quantity": "1/f noise in band",
+   "hand": 5.9238857624111505,
+   "sim": 5.850905912762569,
+   "unit": "\u00b5V",
+   "gap": "-1 %",
+   "how": "each device's own 1/f density, referred by (gm_x/gm1)\u00b2, integrated 10 Hz\u20137.8 kHz",
+   "ratio": 0.9876804090126685
+  },
+  {
+   "block": "OTA1 on real bias",
+   "quantity": "tail current",
+   "hand": 40.96643121378451,
+   "sim": 41.0,
+   "unit": "\u00b5A",
+   "gap": "+0 %",
+   "how": "the bias mirrors with each copy's own VDS (channel-length modulation)",
+   "ratio": 1.0008194217856154
+  },
+  {
+   "block": "OTA1 on real bias",
+   "quantity": "bottom-source current",
+   "hand": 20.278187726389657,
+   "sim": 20.299999999999997,
+   "unit": "\u00b5A",
+   "gap": "+0 %",
+   "how": "I_top \u2212 I_tail/2: the CMFB moves vbn until this holds",
+   "ratio": 1.0010756520210116
+  },
+  {
+   "block": "CMFB",
+   "quantity": "output CM error kept per cycle",
+   "hand": 0.6666666666666666,
+   "sim": 0.7120584981680779,
+   "unit": "",
+   "gap": "+7 %",
+   "how": "Cc / (Cc + Cs_cm) = 0.2 / 0.3 from charge sharing; sim: fit to the start-up transient",
+   "ratio": 1.0680877472521169
+  },
+  {
+   "block": "CMFB",
+   "quantity": "OTA1 output CM \u2212 VCM",
+   "hand": 3.237568728118312,
+   "sim": 4.0000000000000036,
+   "unit": "mV",
+   "gap": "+0.8 mV",
+   "how": "vbn \u2212 vbn0: the gate shift the bottom sources need off their replica's VDS",
+   "ratio": null
+  },
+  {
+   "block": "CMFB",
+   "quantity": "OTA2 output CM \u2212 VCM",
+   "hand": 11.283322409448848,
+   "sim": 10.499999999999954,
+   "unit": "mV",
+   "gap": "-0.8 mV",
+   "how": "same, OTA2 at 1/4 width",
+   "ratio": null
+  },
+  {
+   "block": "Comparator",
+   "quantity": "regeneration \u03c4",
+   "hand": 32.197237435560645,
+   "sim": 37.09678537452922,
+   "unit": "ps",
+   "gap": "+15 %",
+   "how": "C_node / (gm3/(1 + gm3/gds1) + gm5 \u2212 go) at the metastable point, C_node = 11.6 fF",
+   "ratio": 1.15217292939416
+  },
+  {
+   "block": "Clocks",
+   "quantity": "one dlyd_1 delay (rising)",
+   "hand": 3.363925111511146,
+   "sim": 1.55224,
+   "unit": "ns",
+   "gap": "-54 %",
+   "how": "liberty table (cells characterised from extracted layout) vs the PDK's cell netlist",
+   "ratio": 0.4614371451636452
+  },
+  {
+   "block": "Clocks",
+   "quantity": "non-overlap",
+   "hand": 9.167813385721958,
+   "sim": 4.4,
+   "unit": "ns",
+   "gap": "-52 %",
+   "how": "NOR2 + 3 dlyd_1 + inv_4 from the liberty tables, 20 %/80 % TG-off points",
+   "ratio": 0.4799399611310374
+  },
+  {
+   "block": "Clocks",
+   "quantity": "bottom-plate advance",
+   "hand": 7.567491978177009,
+   "sim": 3.5800000000000005,
+   "unit": "ns",
+   "gap": "-53 %",
+   "how": "two dlyd_1 falling delays",
+   "ratio": 0.47307615393897173
+  },
+  {
+   "block": "Clocks",
+   "quantity": "supply current, 2 MHz",
+   "hand": 15.839999999999998,
+   "sim": 19.2,
+   "unit": "\u00b5A",
+   "gap": "+21 %",
+   "how": "8 outputs \u00d7 0.3 pF \u00d7 VDD \u00d7 fs (no internal power)",
+   "ratio": 1.2121212121212122
+  },
+  {
+   "block": "Clocks",
+   "quantity": "supply current, 5 MHz",
+   "hand": 39.599999999999994,
+   "sim": 48.0,
+   "unit": "\u00b5A",
+   "gap": "+21 %",
+   "how": "same",
+   "ratio": 1.2121212121212124
+  },
+  {
+   "block": "References",
+   "quantity": "VREFP \u2212 VREFN in operation",
+   "hand": 1.9842424242424241,
+   "sim": 1.982,
+   "unit": "V",
+   "gap": "-0 %",
+   "how": "2 V \u2212 I_dac (Z_PP + Z_NN \u2212 2Z_PN), I_dac = Cdac \u00b7 1 V \u00b7 fs = 0.60 \u00b5A",
+   "ratio": 0.9988698839340256
+  },
+  {
+   "block": "Bias",
+   "quantity": "reference current",
+   "hand": 10.015015600716415,
+   "sim": 10.0,
+   "unit": "\u00b5A",
+   "gap": "-0 %",
+   "how": "solve VGS1(I) = VGS2(I) + I\u00b7R on the device curves, R = 8.09 k\u03a9 from the model card",
+   "ratio": 0.9985006912305416
+  },
+  {
+   "block": "Bias",
+   "quantity": "current at 0 \u00b0C",
+   "hand": -12.230619671636722,
+   "sim": -12.2,
+   "unit": "%",
+   "gap": "+0.0 pt",
+   "how": "same solve at 0 \u00b0C",
+   "ratio": null
+  },
+  {
+   "block": "Bias",
+   "quantity": "current at 85 \u00b0C",
+   "hand": 29.01065763866495,
+   "sim": 29.000000000000004,
+   "unit": "%",
+   "gap": "-0.0 pt",
+   "how": "same solve at 85 \u00b0C",
+   "ratio": null
+  },
+  {
+   "block": "Bias",
+   "quantity": "current at ff, 0 \u00b0C, 3.6 V",
+   "hand": 21.028549382716612,
+   "sim": 21.999999999999996,
+   "unit": "%",
+   "gap": "+1.0 pt",
+   "how": "same solve, ff devices and the res_ff sheet (800 \u03a9/sq)",
+   "ratio": null
+  },
+  {
+   "block": "Bias",
+   "quantity": "current at ss, 85 \u00b0C, 3.0 V",
+   "hand": -1.4421021756548358,
+   "sim": -1.5000000000000013,
+   "unit": "%",
+   "gap": "-0.1 pt",
+   "how": "same solve, ss devices and the res_ss sheet (1200 \u03a9/sq)",
+   "ratio": null
+  },
+  {
+   "block": "Chip",
+   "quantity": "supply current (ideal clocks)",
+   "hand": 224.28465340532526,
+   "sim": 225.0,
+   "unit": "\u00b5A",
+   "gap": "+0 %",
+   "how": "ladder 30 + OTA1 2\u00b7I_top + OTA2 2\u00b7I_top + bias branches + startup",
+   "ratio": 1.0031894585020134
+  }
+ ],
+ "regen": {
+  "dv": [
+   1e-05,
+   3e-05,
+   0.0001,
+   0.0003,
+   0.001,
+   0.003,
+   0.01
+  ],
+  "t": [
+   5.429744488633409e-10,
+   4.999233043417435e-10,
+   4.5536766530675423e-10,
+   4.153691201129174e-10,
+   3.7167833085399895e-10,
+   3.3177421039226716e-10,
+   2.879134847537142e-10
+  ],
+  "tau": 3.709678537452922e-11,
+  "t0": 1.1460684660292752e-10,
+  "tau_hand": 3.219723743556065e-11
+ }
+}
