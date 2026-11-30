@@ -91,6 +91,29 @@ Tiny Tapeout **TTGF26c**, closes **Mon Dec 7 2026, 20:00 UTC (12:00 PST)**. Solo
   - The StrongARM regenerates around 1.53 V with its input pair in triode, which degenerates the cross-coupled NMOS by 1.7×.
 - **Finding 14:** the PDK's standard-cell spice netlist has no junction capacitance or wiring, so the clock generator will be about 2.2× slower in silicon than simulated. It still fits.
 
+**Monte Carlo with mismatch (Nov 29–30):** `sim/ngspice/14_monte_carlo.py` → `sim/results/monte_carlo.txt`, `monte_carlo.png`. Uses the PDK's mismatch models (§6 note); before this, no simulation had any mismatch. tt, with each σ set against a Pelgrom hand estimate from the same coefficients.
+
+| Quantity | Hand σ | Monte Carlo σ (n) | 3σ | Limit |
+|---|---|---|---|---|
+| Comparator offset | 7.1 mV | 8.1 ± 0.5 mV (120); worst draw 17.5 mV | 24 mV | < 50 mV; the loop tolerates 300 mV |
+| — input pair alone | 6.7 mV | 6.5 mV (40) | | the latch NMOS and PMOS pairs are 5.8× and 12.5× smaller at the input; inverters 0.2 mV |
+| Comparator hysteresis | 0 | ≤ 0.5 mV (one ramp step) in 320 draws | | |
+| OTA1 input offset | 0.75 mV | 0.71 mV (300) | 2.1 mV | becomes the ADC's DC offset, −63 dBFS |
+| OTA2 input offset | 1.50 mV | 1.52 mV (300) | 4.6 mV | shifts x2 like comparator offset: free |
+| Bias reference current | 2.45 % | 2.54 % (300) | 7.6 % | |
+| OTA1 tail current | 3.7 % | 4.0 % (300) | 12 % | slew rate 53 V/µs × 0.88 = 47, needs 30 |
+| OTA1 / OTA2 output CM shift | 8.7 mV / — | 9.1 / 9.8 mV (300), means +2.9 / +11.3 | 27 / 29 mV | ±50 mV: worst 3σ is +41 mV (OTA2) |
+| **Transistor-level loop, SNDR with kT/C** | — | **79.4–82.3 dB** over 8 draws (nominal 81.7) | | ≥ 75 dB |
+| ADC DC offset | 1.06 mV | 1.26 mV (8) | | OTA1's offset × (Cs + Cdac)/Cs |
+
+- **Mismatch costs the loop nothing measurable.** The spread of 79.4–82.3 dB is the usual scatter of a 4,096-bit single-tone run (`monte_carlo_loop.txt`, `--loop`). Each chip just gets its own DC offset, about 1.3 mV σ.
+- **Finding 15:** counted the way `10_modulator.py` counts it, that offset reads as 49–66 dB SNDR (see the findings table).
+
+- **What the hand estimates taught:**
+  - The comparator's offset is the input pair's: 6.0 mV of Vth mismatch plus the current-factor mismatch at Vov/2.
+  - The beta multiplier is stiffer than the textbook loop. Its slope is f′ = 1/gm1 − 1/gm2 − (gmb2/gm2)·R − R = −7.7 kΩ, and 3.1 kΩ of that is M2's body effect.
+  - In the CM shift, the reference current's own error cancels: 40 − 20 − 20 µA between I_top, I_tail/2 and the CMFB replica. Only the individual mirrors' errors remain.
+
 **Not done, and blocking layout:** Docker/OrbStack plus IIC-OSIC-TOOLS (xschem, Magic, KLayout, netgen) are still not installed (§12).
 
 **Findings that shape this plan**
@@ -111,6 +134,7 @@ Tiny Tapeout **TTGF26c**, closes **Mon Dec 7 2026, 20:00 UTC (12:00 PST)**. Solo
 | 12 | **The textbook linear model is 3.4 dB optimistic for this loop.** The 1-bit comparator's effective gain is 0.63 of the design value k·a2 = 2, which raises the in-band NTF by 4.1 dB. With the measured gain, the linear model is within 0.3 dB of simulation. | `dsm_system.py` (1, 2) | Quote the simulated 85 dB as the ideal SQNR, not 88 dB, and budget against it. |
 | 13 | **DC inputs give in-band idle tones**, up to −77 dBFS in the ideal loop. The chip's own kT/C noise breaks most of them up: the worst is −86 dBFS, at near-zero inputs and around ±0.8 Vref. | `dsm_system.py` (5) | Normal for a 2nd-order 1-bit loop, and sine-input SNDR is unaffected. IN_SEL's ±Vref/4 levels are clean (≤ −99 dBFS). A DC sweep on silicon should show tones only near those levels. |
 | 14 | **The PDK's standard-cell spice netlist is about 2.2× faster than its liberty file.** One `dlyd_1` is 3.36 ns in the tt 3.3 V liberty and 1.55 ns from the netlist. The netlist instantiates `nfet_05v0`/`pfet_05v0` with ad = as = pd = ps = 0, so there is no junction capacitance and no wiring; adding junction areas alone gives 1.91 ns. This probably explains much of finding 7 (silicon 2–3× slower than simulation). | `13_hand_calc.py` (clocks) | Plan for the clock generator being 2.2× slower than `clockgen.txt`: non-overlap 9.2 ns and bottom-plate advance 7.6 ns at tt. At ss and 5 MHz each phase shrinks from 88.5 ns to about 75 ns, still above OTA1's 49 ns settling. At 2 MHz it doesn't matter. Extract the clock generator with the cells' parasitics after layout (§6). |
+| 15 | **A 1–2 mV DC offset reads as a 49–66 dB SNDR** if the FFT's DC leakage is counted as noise. A Hann window spreads DC into bins 0 and 1, and `10_modulator.py` skips only bin 0. With mismatch, the loop's offset (1.3 mV σ) sits only 50–60 dB below a −6 dBFS tone. Skipping bins 0–1 gives 79.4–82.3 dB, the same as the nominal 81.7. | `14_monte_carlo.py --loop` | SNDR skips the DC bins (offset is specified separately), in simulation and on silicon (§8). The earlier nominal results are unaffected: they had no offset (bin 1 at −99 dB). |
 
 ---
 
@@ -376,20 +400,26 @@ Run every row at tt_27C_3v3, ss_85C_3v0, ff_0C_3v6, sf and fs, unless the row sa
 | OTA1 | AC, swing, noise, closed-loop step (`08_ota_fc.py`) | Already passes with ideal bias/CMFB; re-run with the real ones |
 | OTA1 CMFB | CM step and CM loop gain/phase | PM > 60°, output CM within ±50 mV of VCM over the swing. **Done:** in the loop the CM converges from the op point in about 15 cycles with no ringing, and stays within VDD/2 ± 13 mV (`modulator.txt`). No AC loop-gain run, since an SC loop needs PSS/PAC, which ngspice lacks. |
 | OTA1 | Integrator transient with real switches: a1 error, settling at fs = 5 MHz | Gain error < 10 %, residual nonlinearity well below the model's 85 dB |
-| Comparator | Offset (Monte Carlo), metastability at 1 mV, kickback | Decides 1 mV within T/2 at ss; offset < 50 mV. **Done:** ±30 µV in ≤ 1.1 ns; kickback 6 mV. Monte Carlo is still open. |
+| Comparator | Offset (Monte Carlo), metastability at 1 mV, kickback | Decides 1 mV within T/2 at ss; offset < 50 mV. **Done:** ±30 µV in ≤ 1.1 ns; kickback 6 mV. Monte Carlo (tt, 120 draws): σ 8.1 mV, worst 17.5 mV, no hysteresis (`monte_carlo.txt`). |
 | Clocks | Non-overlap time across corners | ≥ 2 ns everywhere, both orders correct. **Done:** ≥ 2.9 ns (strict TG-off thresholds) (`clockgen.txt`). The PDK's cell netlist is about 2.2× fast (finding 14), so the real values are larger; settling still fits. |
 | References | Droop and settling under the per-cycle charge kicks; noise | Model says distortion ≥ 85 dB down. **Done in the model:** separate DAC caps give ≤ −104 dBc (`ref_loading.txt`). |
 | Loop | Transistor-level transient, 4,096–8,192 cycles, sine at −6 dBFS, FFT | ≥ 75 dB at tt, ≥ 70 dB at corners. **Done (ideal clock phases and ladder):** 83.9–87.6 dB, or 80.6–81.9 dB with kT/C. With the standard-cell clocks, tt, 4,096 bits: 85.2 dB, or 81.1 dB with kT/C. |
 | Loop | Idle channel (input shorted), DC inputs ±Vref/4 | Bit density as expected; no idle tones above −90 dBFS in band. **Done in the model** (`dsm_system.txt` (5)): with the chip's kT/C noise, idle is −94.5 dBFS and ±Vref/4 is ≤ −99 dBFS. Elsewhere tones reach −86 dBFS (finding 13). Transistor level is still open. |
 | System | z-domain theory vs the bit-true loop; capacitor-ratio, comparator and DC tolerances; error budget | **Done in the model** (`dsm_system.txt`): see §0 and findings 2, 12 and 13 |
 | Loop | Startup from rst_n, overload recovery (0 dBFS burst, then −6 dBFS) | Recovers within 100 cycles |
+| Mismatch | Monte Carlo of the comparator, OTA offsets, bias currents, CM shift, and the loop | **Done at tt** (`monte_carlo.txt`): every 3σ inside its limit, and the loop gives 79.4–82.3 dB over 8 draws; see §0. Corners × mismatch not run. |
 | Hand vs sim | Hand calculation of every block's key numbers against its simulation | **Done** (`hand_calc.txt`): agreement within 5 % except where a stated mechanism explains it. |
 | Post-layout | OTA1 step and one loop run at tt/ss/ff with extracted C. Extract the clock generator with the standard cells' own parasitics (finding 14). | ≥ 70 dB; phases still non-overlapping with ≥ 49 ns of settling at ss, 5 MHz |
 
 - **Long transients:** with ideal clock phases, 8,259 cycles take about 40 min per corner (5 corners run in parallel). With the standard-cell clock generator, 4,160 cycles take 82 min for a single run; don't run several in parallel.
   - Speed up the clock generator with XSPICE digital models if it has to be in every run.
   - Use the Python model for anything that needs 65,536 samples.
-- **Monte Carlo note:** the mismatch wrappers are subcircuits. Check whether your netlist instantiates `nfet_03v3` as `M…` (binned model, **no mismatch**) or `X…` (the wrapper with mismatch). The sims so far use `M`.
+- **Monte Carlo** (`mismatch.py`, `14_monte_carlo.py`). How the PDK does mismatch:
+  - Only the wrapper subcircuits (`.lib fets_mm`, in every corner) carry it. `X… nfet_03v3 w= l= m= par=` gets a Pelgrom-scaled `delvto` and `mulu0` draw. A plain `M… nfet_03v3` uses the binned model and has **no mismatch**, which is how every netlist before Nov 30 was written.
+  - Mismatch is off unless `.param sw_stat_mismatch=1` follows the model includes (`design.ngspice` sets 0). `.options seed=N` picks the draw, and every instance draws its own value.
+  - A multi-finger device needs `par=m` as well as `m=m`. Otherwise the wrapper uses one finger's area, and the spread is √m too big.
+  - `mismatch.to_mismatch()` rewrites a netlist's `M` lines this way; `mismatch.sigma()` gives the hand Pelgrom σ from the same coefficients.
+  - **Solver tolerance:** at the default reltol (1e-3) a clocked comparator toggles over a few mV near its threshold, which looks like hysteresis but is numerical. Use reltol 1e-5 and vntol 1e-9 for offset runs.
 - **ngspice notes:**
   - KLU doesn't support `.noise`; switch with `option sparse` first.
   - Read device parameters as `let x = @m1[gm]`.
@@ -438,6 +468,7 @@ Run every row at tt_27C_3v3, ss_85C_3v0, ff_0C_3v6, sf and fs, unless the row sa
 2. **Full measurement:** drive a 1 kHz differential sine at −6 dBFS into `ua[0]`/`ua[1]`, biased at VCM_OUT.
    - Use an audio-grade source plus a single-ended-to-differential driver.
    - Capture 65,536+ bits, then run sinc³ decimation and an FFT for SNDR, SFDR and dynamic range (SNDR vs amplitude).
+   - Leave the DC bins out of the SNDR (bins 0–1 with a Hann window) and report the offset separately. The chip will have about 1.3 mV σ of offset (Monte Carlo), which is only 50–60 dB below a −6 dBFS tone (finding 15).
 3. **Sample rate sweep:** fs from 0.5 to 5 MHz shows where settling breaks (it ties back to the OTA1 slew/GBW plots).
 4. **ORDER1 mode (Tier 1):** 1st- vs 2nd-order noise shaping on the same chip. It makes a good presentation slide.
 5. **Supply sensitivity:** inject a tone on VDPWR, if the board allows it.
@@ -457,7 +488,7 @@ Each stage has its own evidence file, so every number on a slide traces back to 
 | 5 | Blocks to spec | A hand calculation, then a simulation, for each block: OTA1 (gm/ID), CMFB, comparator, clocks, references and bias | `13_hand_calc.py` (30 rows, hand vs sim), `08_ota_fc.py`, `09_gmid_points.py`, `11_clockgen.py`, `12_comparator.py`, `ref_loading.py`, `07_bias.py` | done Nov 29 |
 | 6 | Full loop at transistor level | The bitstream spectrum vs the model | `10_modulator.py` | done |
 | 7 | PVT corners | Every block and the loop at tt, ss, ff, sf and fs | as above | done |
-| 8 | Monte Carlo | Mismatch. Comparator offset is free in the loop (`dsm_system.py` (4)) and OTA offset is a DC offset, so this mostly checks offset and that nothing breaks. Needs the `X` mismatch wrappers. | — | open |
+| 8 | Monte Carlo | Mismatch from the PDK's own models: comparator offset split by device pair, OTA offsets, bias and CM spread, each against a Pelgrom hand estimate; then the whole loop over 8 draws | `14_monte_carlo.py`, `mismatch.py` | done Nov 30 (tt; corners × mismatch not run) |
 | 9 | Robustness | Startup from rst_n, overload recovery, idle tones | `dsm_system.py` (5) for the model | model done; transistor level open |
 | 10 | Layout | Floorplan, unit-cap arrays, DRC/LVS clean, TT precheck | §7 | not started |
 | 11 | Post-layout | Extracted C: an OTA1 step and one loop run; the pre- vs post-layout table | §6 | not started |
@@ -474,6 +505,7 @@ Each stage has its own evidence file, so every number on a slide traces back to 
 | Model with everything at once (spec floor / as built) | 81.1 / 81.5 dB | `dsm_system.txt` (6) |
 | Transistor level, 5 corners, with kT/C | 80.6–81.9 dB | `modulator.txt` |
 | Transistor level, standard-cell clocks, tt | 81.1 dB | `modulator_clkgen.txt` |
+| Transistor level with mismatch, 8 draws, tt | 79.4–82.3 dB | `monte_carlo_loop.txt` |
 | Post-layout | — | open |
 | Silicon | target ≥ 60 dB | §8 |
 
@@ -554,6 +586,9 @@ sim/ngspice/             ngspice decks generated from Python (GF180 models via c
   11_clockgen.py         standard-cell non-overlap clock generator, 5 corners, 2 and 5 MHz
   12_comparator.py       StrongARM + NOR latch: decision time, hysteresis, kickback
   13_hand_calc.py        hand calculation of every block vs its simulation (gm/ID lookups, liberty timing) -> results/hand_calc.*
+  mismatch.py            PDK mismatch wrappers: rewrite M lines as X calls with par=m; Pelgrom sigma
+  14_monte_carlo.py      mismatch Monte Carlo: comparator offset (split by pair), OTA offsets, bias and CM spread;
+                         --loop: the transistor-level loop over mismatch draws -> results/monte_carlo*.*
   02/03/04/06_*.py       PLL VCO, dividers, prescaler, charge pump (archived)
 sim/results/             plots and tables
 xschem/                  schematics: make_schematics.py writes *.sch/*.sym + png/, checks them against dsm_net.py
@@ -568,6 +603,8 @@ cd model && ../.venv/bin/python dsm_model.py && ../.venv/bin/python dsm_system.p
 cd ../sim/ngspice && ../../.venv/bin/python 08_ota_fc.py && ../../.venv/bin/python 09_gmid_points.py
 ../../.venv/bin/python 11_clockgen.py && ../../.venv/bin/python 12_comparator.py
 ../../.venv/bin/python 13_hand_calc.py          # after 08, 10, 11, 12 and 07: reads their results
+../../.venv/bin/python 14_monte_carlo.py --loop   # about 45 min; then the block level (about 15 min):
+../../.venv/bin/python 14_monte_carlo.py
 ../../.venv/bin/python 10_modulator.py          # or: 10_modulator.py tt_27C_3v3
 cd ../../xschem && ../.venv/bin/python make_schematics.py
 cd ../../layout && ../.venv/bin/python make_dummy_gds.py

@@ -1,0 +1,37 @@
+Monte Carlo with device mismatch (sim/ngspice/14_monte_carlo.py): tt, 27 C, 3.3 V
+Mismatch from the PDK's wrapper subcircuits (mismatch.py): every 3.3 V MOSFET gets a Pelgrom-scaled
+Vth and current-factor draw (A_vt = 7.15 / 6.66 mV um, A_beta = 0.70 / 0.28 % um, NMOS / PMOS).
+Hand = Pelgrom from the same coefficients, with each device's gm/I from the nominal operating point.
+
+PDK check: sigma(Vth) of 200 NMOS 10/2 um = 1.10 mV (Pelgrom 1.17); PMOS 1.03 mV (1.09). Sampling uncertainty ±5 %.
+
+quantity                             hand σ     mean        σ       3σ        n   what it means
+comparator offset, all devices                 +0.93     8.08    24.23 mV   120   spec < 50 mV; the loop shrugs off 300 mV (dsm_system (4))
+  only the input pair M1/M2            6.66    -0.69     6.49    19.46 mV    40   Vth (6.0 mV) and current factor at Vov/2
+  only the latch NMOS M3/M4                    -0.26     2.35     7.04 mV    40   raw pair σ 13.7 mV, so referred to the input ÷5.8
+  only the latch PMOS M5/M6                    -0.01     1.02     3.05 mV    40   raw pair σ 12.7 mV, so referred to the input ÷12.5
+  only the matched inverters                   -0.06     0.17     0.50 mV    40   XB1/XB2: negligible, although they are only 0.5 and 1 um wide
+  only tail, precharge, NOR latch              -0.00     0.00     0.00 mV    40   
+  the five parts, root-sum-square                        6.97
+comparator hysteresis                                                  mV   320   largest |up - down| 0.50 mV over every draw (0.5 mV steps)
+OTA1 input offset                      0.75    -0.02     0.71     2.13 mV   300   the ADC's DC offset (full scale ±1 V)
+OTA2 input offset                      1.50    -0.05     1.52     4.55 mV   300   shifts x2, like comparator offset: free
+bias reference current                 2.45    +0.03     2.54     7.63 %    300   nominal 10.04 uA
+OTA1 tail current                      3.70    +0.07     4.01    12.02 %    300   slew rate (53 V/µs, 30 needed) and GBW scale with it
+OTA2 tail current                      4.32    +0.01     4.52    13.56 %    300   
+OTA1 output CM shift (vbn - vbn0)      8.72    +2.94     9.13    27.39 mV   300   spec ±50 mV; the SC CMFB holds the output CM at VCM + this
+OTA2 output CM shift (vbn - vbn0)             +11.28     9.83    29.48 mV   300   OTA2 at 1/4 width
+
+Sampling uncertainty of a σ is about σ/√(2n): ±6 % at n = 120, ±11 % at n = 40, ±4 % at n = 300.
+Comparator: all devices 8.08 ± 0.52 mV; its parts add to 6.97 ± 0.69 mV. Hand (input pair, plus the latch pairs as simulated): 7.13 mV.
+Beta multiplier: f' = -7.70 kΩ (1/gm1 - 1/gm2 - (gmb2/gm2) R - R); M2's body effect is 3.07 kΩ of it.
+Comparator: the largest of 120 draws is 17.5 mV, 17x inside what the loop tolerates.
+OTA1 offset becomes the ADC's DC offset: σ 0.71 mV = -63 dBFS.
+
+Transistor-level loop with mismatch (8 draws, 4,096 bits, -6 dBFS; monte_carlo_loop.txt):
+  SNDR with kT/C 79.4 to 82.3 dB (nominal 81.7); bitstream SNDR 81.6 to 89.1 dB (nominal 86.8)
+  DC offset σ 1.26 mV (±27 % at n = 8). Hand: OTA1's offset sits on the summing node in the transfer phase, where Cs
+  and the DAC cap both see it, so it reaches the input as (Cs + Cdac)/Cs × 0.71 = 1.06 mV.
+  Output CM1 1.640 to 1.660 V, CM2 1.642 to 1.671 V.
+  Counting the offset as in-band error (FFT bin 1 under the Hann window) would give 48.9 to 65.7 dB: see monte_carlo_loop.txt.
+  |x1| max 1.332 V, |x2| max 1.010 V

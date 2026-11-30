@@ -1,0 +1,21 @@
+Transistor-level loop with device mismatch (14_monte_carlo.py --loop): tt, 4096 bits, -6 dBFS,
+ideal clock phases and ladder, no transient noise. Seed 0 is the nominal netlist.
+SNDR skips FFT bins 0-1, where a Hann window puts a DC offset; 'with DC' counts bin 1 (as
+10_modulator.py does). DC offset from the windowed bin 0, in V at the input (full scale ±1 V diff).
+
+seed   SNDR  +kT/C  with DC    HD3  DC offset  |x1|max  |x2|max     CM1     CM2  tail1  tail2   Iref   IDD   min
+         dB     dB       dB    dBc         mV        V        V       V       V     uA     uA     uA    uA
+   0   86.8   81.7     86.5  -78.5      +0.00    1.316    0.974  1.6538  1.6612   41.0   10.0  10.04   225  21.1
+   1   86.9   81.7     54.8  -83.9      +1.12    1.329    1.001  1.6572  1.6631   41.0    9.9  10.24   228  20.2
+   2   81.6   79.4     62.2  -79.7      +0.48    1.312    0.968  1.6598  1.6662   40.6   10.0   9.99   226  20.3
+   3   83.6   80.4     65.7  -82.9      -0.31    1.307    0.980  1.6503  1.6491   40.8   10.3   9.96   221  20.4
+   4   86.7   81.7     52.8  -80.1      +1.41    1.319    0.956  1.6579  1.6689   40.5    9.6  10.12   226  20.2
+   5   89.1   82.3     48.9  -81.3      +2.23    1.329    1.010  1.6496  1.6546   41.3   10.1   9.91   224  14.5
+   6   86.5   81.6     64.2  -83.5      -0.37    1.324    1.005  1.6399  1.6422   41.5   10.1   9.98   220  14.6
+   7   86.8   81.7     57.9  -87.0      -0.77    1.332    0.985  1.6590  1.6676   41.3    9.8  10.12   230  14.4
+   8   85.4   81.2     51.8  -84.5      -1.57    1.263    0.901  1.6594  1.6710   41.8    9.9  10.31   230  14.4
+
+Mismatch draws: SNDR with kT/C 79.4 to 82.3 dB (nominal 81.7); bitstream alone 81.6 to 89.1 dB (nominal 86.8).
+DC offset σ 1.26 mV over 8 draws (OTA1's input offset alone: 0.71 mV in the block Monte Carlo).
+Counting the DC offset as in-band error (bin 1) gives 48.9 to 65.7 dB: a 1-2 mV offset sits only 50-60 dB below a -6 dBFS tone.
+Measure silicon the same way: skip the DC bins, and report the offset separately.
