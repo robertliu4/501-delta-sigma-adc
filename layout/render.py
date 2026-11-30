@@ -13,6 +13,13 @@ def render(gds, top, png, width=1600, hide=("pr_bndry",)):
     v.load_layout(str(gds), True)
     v.load_layer_props(str(LYP))
     v.max_hier()
+    # hide the PR boundary (0/0): its hatch covers the whole tile
+    it = v.begin_layers()
+    while not it.at_end():
+        lp = it.current()
+        if lp.source_layer == 0 and lp.source_datatype == 0:
+            lp.visible = False
+        it.next()
     cv = v.active_cellview()
     cv.cell_name = top
     v.zoom_fit()

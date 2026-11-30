@@ -142,13 +142,35 @@ Tiny Tapeout **TTGF26c**, closes **Mon Dec 7 2026, 20:00 UTC (12:00 PST)**. Solo
   - `MRPC` W = 0.53125 µm is off the 5 nm grid; it is now 0.53.
   - vcn and vcp move by 1–4 mV at all five corners. The earlier simulations were not rerun.
 - **Antenna:** the clock lines feed only small switch gates, so each Metal2 line in an integrator ends in a 1 µm² N+ diffusion. The rule counts it as 2× its area; it is not an LVS device.
+- **Tile switched to 1×2 (Nov 30, A14 confirmed):** 346.64 × 325.36 µm with 2 analog pins.
+  - VCM_OUT on `ua[2]` is dropped. `IN_SEL` is just `ui[0]` (1 = inputs shorted to the internal VCM). Tier 1 (IN_SEL 10/11, ORDER1) is cut.
+  - The repo now uses the 1×2 template DEF; `info.yaml`, `docs/info.md` and the dummy generator are updated.
+  - Decap is **8.3 pF per reference** (3 units of 2.76 pF, extracted), not 30 pF. With separate DAC caps the decap only filters noise. Ladder noise in band stays about 1 µV either way, against 16 µV of kT/C (§3.6).
+- **More blocks (Nov 30), all DRC- and LVS-clean** (`layout/results/blocks.txt`):
+  - `refs`: the ladder, four `ppolyf_u_1k` of 33.33 µm, ratios set by width (1.54/1/1/1.54 µm → 21.64/33.33/33.33/21.64 kΩ, 30 µA), plus 3 × 3 `cap_nmos_03v3_b` decaps.
+  - `digital`: one standard-cell row, the clock generator from `dsm_net.clkgen_subckt` plus the DOUT/CLK_OUT/rst buffers. Its pins are reached by Via1 straight onto the cells' Metal1, and the cells are flattened for LVS.
+  - `insel`: the four IN_SEL transmission gates plus two 3.3 V inverters, so only `ui0` crosses the die.
+- **Top level (Nov 30): `layout/top.py` builds the whole tile.**
+  - **Floorplan:**
+    - left column: int1, int2, the comparator;
+    - right column: IN_SEL by `ua[0]`/`ua[1]`, `refs`, bias;
+    - top edge: the standard-cell row.
+  - **Routing:**
+    - a Metal3 clock channel down the left edge;
+    - a Metal3 gap between the columns for the references and the bias nets;
+    - Metal2 channels between the integrators.
+  - **Power:** 2 VGND + 2 VDPWR Metal4 stripes (2 µm). 15 via stacks land on the blocks' supply strips, each placed only where Metal2/Metal3 are free.
+  - **Results:**
+    - **DRC: 0 errors** (every PDK deck except density, antenna included).
+    - **LVS: clean against the full-chip netlist**, every block and the top level, 518 devices.
+    - **Tiny Tapeout precheck: passes** (`tt-support-tools` main, run in the tools image with a copy of `src/project.v`).
+  - `gds/` and `lef/` now hold the real design instead of the dummy.
 - **Open:**
-  - the ladder resistors and 3 × 30 pF MOS decaps;
-  - the standard-cell clock generator;
-  - the IN_SEL switches, the rst_n and output buffers;
-  - the top level: floorplan, M4 power, pins and LEF;
-  - extraction and post-layout sims.
-  - **The floorplan waits on A14** (2×2 vs 1×2 tile). The blocks total about 0.06 mm² before decap, so they fit either way, but 1×2 leaves about 0.11 mm² in all.
+  - extraction: MOM cap values (a1 within ±10 %) and post-layout simulation (OTA1 settling, one loop transient);
+  - push so CI runs the precheck with its own KLayout 0.30.8;
+  - decide on the unused outputs, which float as they did in the dummy (`uo_out[7:2]`, `uio_out`, `uio_oe`);
+  - `rst_n` no longer holds DOUT (the pin map below is updated);
+  - fill the free area (about 0.03 mm²) with supply decap.
 
 **Findings that shape this plan**
 
@@ -178,7 +200,7 @@ Tiny Tapeout **TTGF26c**, closes **Mon Dec 7 2026, 20:00 UTC (12:00 PST)**. Solo
 |---|---|---|
 | Shuttle / deadline | TTGF26c (wafer.space Run #3), **2026-12-07 20:00 UTC** | TT API, verified Oct 26 |
 | Template | `TinyTapeout/ttgf-analog-template` @ `ttgf26c`, gf180mcuD, merged into this repo | verified |
-| Tile | **2×2 = 711.20 × 325.36 µm** (0.231 mm²) in the repo today. The course asked for a **1×2** tile (GF180 1×2 = 346.64 × 325.36 µm, 0.113 mm²) and few analog pins; that answer is pending [A14]. The design fits 1×2 (area estimate in [A14]). | `tt-support-tools/tech/gf180mcuD/def/analog`, verified |
+| Tile | **1×2 = 346.64 × 325.36 µm** (0.113 mm²), 2 analog pins, confirmed Nov 30 [A14]. | `tt-support-tools/tech/gf180mcuD/def/analog`, verified |
 | Supply | VDPWR = **3.3 V**. Optional VAPWR has an undocumented voltage; **we don't use it** [A1]. | template |
 | Metal | M1–M4 only (**Metal5 forbidden**). Pins on M4. Power stripes are vertical M4, ≥ 0.8 µm wide, running within 10 µm of the top and bottom edges. | precheck, verified |
 | Analog pins | **`ua[0..2]` used** (`analog_pins: 3`). GF pin R/C isn't published; SKY's is < 500 Ω and < 5 pF. The demo board puts a **10 kΩ pulldown** on analog pins (jumper). | [A2] |
@@ -204,7 +226,7 @@ Tiny Tapeout **TTGF26c**, closes **Mon Dec 7 2026, 20:00 UTC (12:00 PST)**. Solo
                          │   1-bit DAC: separate Cdac = Cs/2, to VREFP or VREFN chosen by v  │
                          └─────────────────────────┴─────────────────────────────────────────┘
  clk ──▶ non-overlap clock generator (φ1, φ1d, φ2, φ2d; std cells) ──▶ switches, comparator, uo[1] CLK_OUT
- VDPWR ──▶ resistor ladder (30 µA) ──▶ VREFP 2.65 V · VCM 1.65 V · VREFN 0.65 V (30 pF MOS decap each); VCM ──▶ ua[2]
+ VDPWR ──▶ resistor ladder (30 µA) ──▶ VREFP 2.65 V · VCM 1.65 V · VREFN 0.65 V (8.3 pF MOS decap each)
  beta-multiplier bias (10 µA) ──▶ OTA1, OTA2, comparator preamp
 ```
 
@@ -230,7 +252,7 @@ With a1 = 0.5, the noise transfer function is NTF = (1 − z⁻¹)² and the sig
 | Second integrator | Cs2 = 0.1 pF, Ci2 = 0.2 pF. Its errors are shaped by the first integrator, so it can be small and slow. | |
 | Comparator | StrongARM latch, matched inverters, NOR SR latch. Resolves ±30 µV in ≤ 1.1 ns at every corner (§3.5). | `comparator.txt` |
 | Clocking | Two non-overlapping phases plus early-off copies for bottom-plate sampling, from `clk` through standard cells. Non-overlap ≥ 2.9 ns, bottom-plate advance ≥ 2.4 ns (§3.4). | `clockgen.txt` |
-| References | **Separate DAC caps** (Cdac = Cs/2) on a 2 V spread: VREFP 2.65, VCM 1.65, VREFN 0.65 V from a 30 µA ladder off VDPWR (ratiometric), 30 pF MOS decap per node. Reference-loading HD3 ≤ −104 dBc (§3.6). | `ref_loading.txt` |
+| References | **Separate DAC caps** (Cdac = Cs/2) on a 2 V spread: VREFP 2.65, VCM 1.65, VREFN 0.65 V from a 30 µA ladder off VDPWR (ratiometric), 8.3 pF MOS decap per node (30 pF before the 1×2 switch). Reference-loading HD3 ≤ −104 dBc (§3.6). | `ref_loading.txt` |
 | Bias | The beta multiplier from `07_bias.py` (10 µA, −12/+29 % over PVT), mirrored to OTA1's 40 µA tail. GBW and SR tolerate ±30 %. | |
 | Power | **220–270 µA** from VDPWR in the loop sim, about 0.75 mW. That's 80 + 20 µA in the op-amps, about 90 µA of bias, a 30 µA ladder, plus 19 µA for the clock generator at 2 MHz. | `modulator.txt`, `clockgen.txt` |
 | Area | Active circuitry about 0.03 mm². The rest of the 0.231 mm² is decap and margin. | estimate |
@@ -382,15 +404,13 @@ With a1 = 0.5, the noise transfer function is NTF = (1 − z⁻¹)² and the sig
 | Pin | Function |
 |---|---|
 | `clk` | modulator clock fs (2 MHz nominal, 0.5–5 MHz) |
-| `rst_n` | low: integrators reset, DOUT held |
-| `ui[1:0]` | IN_SEL: 00 external, 01 shorted to VCM, 10 +Vref/4, 11 −Vref/4 |
-| `ui[2]` | ORDER1 (Tier 1): 1 = bypass integrator 2 |
-| `ui[7:3]`, `uio_*` | unused (inputs / tied 0) |
+| `rst_n` | low: integrators reset (Ci1 and Ci2 shorted). DOUT is not held (Nov 30). |
+| `ui[0]` | IN_SEL: 0 external, 1 both inputs shorted to the internal VCM (1×2 build; 10/11 and ORDER1 cut) |
+| `ui[7:1]`, `uio_*` | unused |
 | `uo[0]` | DOUT, the 1-bit stream |
 | `uo[1]` | CLK_OUT (latch phase) |
-| `uo[7:2]` | tied 0 |
-| `ua[0]` / `ua[1]` | VINP / VINN, ±0.5 V around VCM each at full scale |
-| `ua[2]` | VCM_OUT: the ladder's VCM tap through a series resistor, so the pad and the external driver can't disturb the internal VCM node. Bias the external input driver from it. |
+| `uo[7:2]` | unconnected (open item) |
+| `ua[0]` / `ua[1]` | VINP / VINN, ±0.5 V around VCM each at full scale. Set the input common mode to 1.65 V externally (no VCM_OUT on the 2-pin build). |
 
 ---
 
@@ -524,7 +544,7 @@ Each stage has its own evidence file, so every number on a slide traces back to 
 | 7 | PVT corners | Every block and the loop at tt, ss, ff, sf and fs | as above | done |
 | 8 | Monte Carlo | Mismatch from the PDK's own models: comparator offset split by device pair, OTA offsets, bias and CM spread, each against a Pelgrom hand estimate; then the whole loop over 8 draws | `14_monte_carlo.py`, `mismatch.py` | done Nov 30 (tt; corners × mismatch not run) |
 | 9 | Robustness | Startup from rst_n, overload recovery, idle tones | `dsm_system.py` (5) for the model | model done; transistor level open |
-| 10 | Layout | Floorplan, unit-cap arrays, DRC/LVS clean, TT precheck | §7 | blocks done Nov 30 (6 of them DRC/LVS clean); ladder, decap, clocks, top level open |
+| 10 | Layout | Floorplan, unit-cap arrays, DRC/LVS clean, TT precheck | §7, `layout/top.py`, `layout/results/top.png` | done Nov 30: 1×2 tile DRC- and LVS-clean (518 devices), precheck passes locally |
 | 11 | Post-layout | Extracted C: an OTA1 step and one loop run; the pre- vs post-layout table | §6 | not started |
 | 12 | Tapeout and silicon test plan | The precheck run, LEF/GDS, and the measurement plan with the digital-only fallback | §8 | plan done |
 
@@ -573,7 +593,7 @@ Each stage has its own evidence file, so every number on a slide traces back to 
 - **[A8]** Author "Robert Liu", and top module `tt_um_robertliu4_dsm`. The GitHub repo was renamed from `501-pll` to `501-delta-sigma-adc` on Nov 18. Old repo links redirect, but the old Pages URL doesn't, so the viewer is now <https://robertliu4.github.io/501-delta-sigma-adc/>.
 - **[A12]** Full scale ±1 V differential and fs = 2 MHz are my picks. The bandwidth (7.8 kHz) suits audio-band test equipment. Raise fs toward 5 MHz for 19.5 kHz.
 - **[A13]** You're OK with a course/presentation story that is a ΔΣ ADC instead of a PLL (check with whoever grades it).
-- **[A14]** **Tile and pins are waiting on the course's answer.** The reply you drafted on Nov 14 says GF180 **1×2** with **2 analog pins** (VCM_OUT dropped). The repo still says 2×2 and `analog_pins: 3`; switch both (template DEF, dummy GDS/LEF, `info.yaml`, the §3.8 pin map) once it's confirmed.
+- **[A14]** ~~Tile and pins are waiting on the course's answer.~~ **Confirmed Nov 30: GF180 1×2, 2 analog pins** (VCM_OUT dropped). The repo is switched (template DEF, dummy generator, `info.yaml`, `docs/info.md`, the §3.8 pin map), and the real layout fits (§0).
   - **Area estimate for 1×2** (0.113 mm²):
     - Signal MOM caps: 2.5 pF per side, 5 pF total. At an assumed 0.5–1 fF/µm² that's 5,000–10,000 µm².
     - Decap: 3 × 30 pF at 4 fF/µm², 22,500 µm².
@@ -601,10 +621,7 @@ Each stage has its own evidence file, so every number on a slide traces back to 
 PLAN.md                  this file
 info.yaml, src/, docs/   Tiny Tapeout template (pinout filled in for the ADC)
 .github/workflows/       TT GDS + precheck + viewer actions (@ttgf26c), run on every push
-layout/                  make_dummy_gds.py (dummy tile: template pins, stripes, one inverter, ua[2] stub) + tt_analog_2x2.def
-gds/, lef/               what the TT action submits; currently the dummy from layout/make_dummy_gds.py
-model/
-  dsm_model.py           ΔΣ behavioural model: SQNR, swing, OTA gain/GBW/SR, kT/C -> results/dsm_*
+layout/                  make_dummy_gds.py (the old dummy tile, now written to layout/out/dummy unless --release)
   lay.py                 layout toolkit: rules from the PDK DRC deck, transistor rows, guard rings, vias, MOM caps, PDK pcells
   blocks.py              block generators (OTA, integrator, device bank, comparator+DAC, bias) and their LVS references
   build_blocks.py        builds every block, runs DRC + LVS in IIC-OSIC-TOOLS -> results/blocks.txt, results/*.png
@@ -613,6 +630,11 @@ model/
   dsm_system.py          z-domain theory vs the bit-true loop, ratio/comparator/DC tolerances, error budget -> results/dsm_system.*, dsm_ntf/theory/tolerance/dc/budget.png
   ref_loading.py         charge-level reference-loading model: shared vs separate DAC caps -> results/ref_loading.*
   loop_design.py, pll_tran.py   PLL (archived, see tag pll-plan)
+  top.py                 the whole 1x2 tile: placement, routing, stripes, pins, LEF, full-chip LVS reference
+  tt_analog_1x2.def      the Tiny Tapeout GF180 1x2 analog template (tt-support-tools main)
+gds/, lef/               what the TT action submits: the real layout, from layout/top.py --release (Nov 30)
+model/
+  dsm_model.py           ΔΣ behavioural model: SQNR, swing, OTA gain/GBW/SR, kT/C -> results/dsm_*
 sim/ngspice/             ngspice decks generated from Python (GF180 models via ciel)
   spice.py               model includes, corners, runner
   01_devices.py          gm/ID, Vth
@@ -646,8 +668,8 @@ cd ../sim/ngspice && ../../.venv/bin/python 08_ota_fc.py && ../../.venv/bin/pyth
 ../../.venv/bin/python 14_monte_carlo.py
 ../../.venv/bin/python 10_modulator.py          # or: 10_modulator.py tt_27C_3v3
 cd ../../xschem && ../.venv/bin/python make_schematics.py
-cd ../../layout && ../.venv/bin/python make_dummy_gds.py
-```
-../.venv/bin/pip install klayout && docker pull hpretl/iic-osic-tools:latest
+cd ../../layout && ../.venv/bin/pip install klayout && docker pull hpretl/iic-osic-tools:latest
 ../.venv/bin/ciel fetch --pdk-family gf180mcu e8daeda73ca8f5814dbc0b11d1d05802251a3750   # the precheck's decks
 ../.venv/bin/python build_blocks.py             # every block: GDS, DRC, LVS (about 1 min)
+../.venv/bin/python top.py --check --release    # whole tile: DRC + LVS, writes ../gds and ../lef
+```

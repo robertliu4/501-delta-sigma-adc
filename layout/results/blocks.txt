@@ -4,7 +4,10 @@ Block layouts: PDK KLayout DRC (all decks except density) and LVS against dsm_ne
 block           size (um)   DRC   LVS
 ota1        67.7 x   73.0     0   clean
 ota2        22.5 x   53.5     0   clean
-int1       249.8 x  115.8     0   clean
-int2       195.6 x   89.4     0   clean
-cmpdac      97.1 x   35.2     0   clean
-bias        92.8 x   53.8     0   clean
+int1       227.8 x  115.8     0   clean
+int2       173.6 x   89.4     0   clean
+cmpdac      99.5 x   35.2     0   clean
+bias        94.3 x   53.8     0   clean
+refs        87.8 x  109.5     0   clean
+digital    297.0 x   18.5     0   clean
+insel       38.9 x   22.7     0   clean

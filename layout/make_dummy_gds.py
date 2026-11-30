@@ -1,13 +1,13 @@
 """Dummy tile layout to prove the Tiny Tapeout GF flow end to end (PLAN.md §7).
 
-Builds gds/<top>.gds and lef/<top>.lef for the 2x2 analog tile:
-  - PR_bndry over the whole 711.20 x 325.36 um tile
-  - all 51 template pins from tt_analog_2x2.def on Metal4 (drawing + label + text)
+Builds gds/<top>.gds and lef/<top>.lef for the 1x2 analog tile (346.64 x 325.36 um):
+  - PR_bndry over the whole tile
+  - all 51 template pins from tt_analog_1x2.def on Metal4 (drawing + label + text)
   - VDPWR / VGND power stripes on Metal4, 2 um wide, y = 5 ... 320.36 um
   - one std-cell inverter (filltie | inv_1 | filltie from gf180mcu_fd_sc_mcu7t5v0)
     with ua[0] -> I and ZN -> ua[1], rails tied to the stripes through via stacks
-  - a short Metal4 stub on ua[2], because info.yaml declares analog_pins: 3 and the
-    precheck wants every used ua pin connected (and every unused one left bare)
+  - analog_pins: 2, so only ua[0] and ua[1] are connected (the precheck wants every unused
+    ua pin left bare)
 This mirrors what magic_init_project.tcl from tt-support-tools draws, plus the
 inverter, without needing Magic. The real modulator layout replaces all of it.
 
@@ -24,7 +24,7 @@ import gdstk
 TOP = "tt_um_robertliu4_dsm"
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-DEF = HERE / "tt_analog_2x2.def"
+DEF = HERE / "tt_analog_1x2.def"
 PDK_ROOT = Path(os.environ.get("PDK_ROOT", Path.home() / ".ciel")) / "gf180mcuD"
 SC_GDS = (PDK_ROOT / "libs.ref" / "gf180mcu_fd_sc_mcu7t5v0" / "gds"
           / "gf180mcu_fd_sc_mcu7t5v0.gds")
@@ -128,10 +128,6 @@ def build_gds(width, height, pins):
     rect(top, M4, ua1_cx - 0.5, z_cy - 0.25, z_cx + 0.25, z_cy + 0.25)
     rect(top, M4, ua1_cx - 0.5, 0, ua1_cx + 0.5, z_cy + 0.25)
 
-    # ua[2] (VCM_OUT in the real design): a 1 um wide stub running 5 um past the pin
-    ua2 = pins["ua[2]"]["rect"]
-    ua2_cx = (ua2[0] + ua2[2]) / 2
-    rect(top, M4, ua2_cx - 0.5, 0, ua2_cx + 0.5, ua2[3] + 5.0)
     return lib
 
 
@@ -162,13 +158,17 @@ def write_lef(path, width, height, pins):
 
 
 def main():
+    """Writes to layout/out/dummy/ (gds/ and lef/ now hold the real layout from top.py);
+    pass --release to overwrite gds/ and lef/ with the dummy."""
+    import sys
     width, height, pins = parse_def(DEF)
     assert len(pins) == 51, len(pins)
-    (REPO / "gds").mkdir(exist_ok=True)
-    (REPO / "lef").mkdir(exist_ok=True)
-    build_gds(width, height, pins).write_gds(str(REPO / "gds" / f"{TOP}.gds"))
-    write_lef(REPO / "lef" / f"{TOP}.lef", width, height, pins)
-    print(f"wrote gds/{TOP}.gds and lef/{TOP}.lef ({width} x {height} um, {len(pins)} pins + 2 stripes)")
+    out = REPO if "--release" in sys.argv else HERE / "out" / "dummy"
+    (out / "gds").mkdir(parents=True, exist_ok=True)
+    (out / "lef").mkdir(parents=True, exist_ok=True)
+    build_gds(width, height, pins).write_gds(str(out / "gds" / f"{TOP}.gds"))
+    write_lef(out / "lef" / f"{TOP}.lef", width, height, pins)
+    print(f"wrote {out}/gds and lef ({width} x {height} um, {len(pins)} pins + 2 stripes)")
 
 
 if __name__ == "__main__":

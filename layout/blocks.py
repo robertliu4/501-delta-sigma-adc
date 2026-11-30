@@ -12,7 +12,7 @@ from pathlib import Path
 
 import klayout.db as db
 
-from lay import (fingers, pair_tags, mos_row, guard, drop, port, expand, snap, PAD, MXW, M1W)
+from lay import (fingers, pair_tags, mos_row, guard, drop, port, expand, snap, PAD, MXW, MXS, M1W)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "sim" / "ngspice"))
 import dsm_net  # noqa: E402
@@ -220,7 +220,7 @@ def ota(lib, name, s):
 # ------------------------------------------------------------------------------------------------
 # switched-capacitor integrator
 
-from lay import (mom_v, tap_strip, um, IMP_DEV, IMP_TAP, NW_P, NW_N, VIA_EN)  # noqa: E402
+from lay import (mom_v, tap_strip, um, IMP_DEV, IMP_TAP, NW_P, NW_N, VIA_EN, VIA)  # noqa: E402
 
 SW_L = 0.28
 DIODE_PITCH = 1500       # antenna diodes along the clock lines
@@ -420,12 +420,14 @@ def integrator(lib, name, i, ota_cell, caps_f, cc_f, ccs_f, cm_phase, vin=("vinp
     hc_n = halves["n"][0]
     c.place(hc_n, -xp, 0, flip_x=True)      # mirrored right half
     n_lines = 2 * len(phases)
-    X0, X1 = xp + hx0 - 4000 - n_lines * DIODE_PITCH, -xp - hx0 + 2000
+    # 2.5 um past each half: room for the Metal3 drops onto the input/output rails' ends
+    X0, X1 = xp + hx0 - 2500, -xp - hx0 + 2500
     # clock lines, full width, each with an antenna diode at its left end
     for ln, y in info["line"].items():
         c.wire("m2", X0, y, X1, y, net=ln)
         c.label("m2", ln, X0 + 300, y)
-    antenna_diodes(c, info["line"], X0 + 1500, 0, info["tap_y"], xp + info["sw_x"][0])
+    # antenna diodes in the empty middle, under the OTA (the halves' switch banks are far out)
+    antenna_diodes(c, info["line"], -(n_lines * DIODE_PITCH) // 2, 0, info["tap_y"], None)
     # rails
     def half_x(s, x):                         # half-local x -> block x
         return xp + x if s == "p" else -(xp + x)
@@ -485,8 +487,10 @@ def integrator(lib, name, i, ota_cell, caps_f, cc_f, ccs_f, cm_phase, vin=("vinp
         c.label("m2", rn, (lo + 300) if s == "p" else (hi - 300), rail_y[rn])
     # bias tracks: from the OTA lines up to the block's top edge
     y_top = max(y_ota + ob.top, max(b[3] for b in info["caps"].values())) + 3000
+    bias_pads = {}
     for k, (s, net) in enumerate((("p", "vbt"), ("p", "vcn"), ("n", "vcp"), ("n", "vbp"))):
         x = track(3 + k % 2, s)
+        bias_pads[net] = (x, y_top - 190)
         yo = line_y(net)
         c.via("m2", "m3", x, yo)
         c.wire("m3", x, yo, x, y_top, net=net)
@@ -511,7 +515,8 @@ def integrator(lib, name, i, ota_cell, caps_f, cc_f, ccs_f, cm_phase, vin=("vinp
         c.wire("m3", x, y_strip, x, yr, net=net)
     c.label("m1", "vss", 0, info["tap_y"] + 180)
     c.label("m1", "vdd", 0, ntap + 180)
-    c.info = dict(halves={s: halves[s][1] for s in halves}, xp=xp, y_ota=y_ota, X0=X0, X1=X1, y_top=y_top)
+    c.info = dict(halves={s: halves[s][1] for s in halves}, xp=xp, y_ota=y_ota, X0=X0, X1=X1, y_top=y_top,
+                  bias_pads=bias_pads, rail=rail_y, line=dict(info["line"]), tap_y=info["tap_y"], ntap=ntap)
     return c
 
 
@@ -553,14 +558,15 @@ def antenna_diodes(c, lines, x0, y0, tap_y, tap_x1):
         c.via("m1", "m2", x + D // 2, y)
         xs.append(x)
     c.rect("nplus", x0 - IMP_DEV, y0 - IMP_DEV, xs[-1] + D + IMP_DEV, y0 + D + IMP_DEV)
+    if tap_x1 is None:
+        tap_x1 = xs[-1] + D + 500
     tap_strip(c, "n", x0 - 500, tap_x1, tap_y, "vss")
-    c.rect("m1", tap_x1 - 200, tap_y + 10, tap_x1 + 200, tap_y + 350)   # join the next strip's M1
 
 
 # ------------------------------------------------------------------------------------------------
 # generic device bank: one NMOS line, one PMOS line, every terminal to a named Metal2 rail
 
-def netbank(lib, name, devices, rails=None, ports=(), slot_gap=900, extra_rail_gap=0):
+def netbank(lib, name, devices, rails=None, ports=(), slot_gap=900, extra_rail_gap=0, ports_right=()):
     """Small circuits (comparator, logic, bias). devices: [(name, kind, d, g, s, w, l, nf)].
     NMOS line at the bottom (source/drain bars on top, gate strap below), PMOS line on top
     (bars below, gate on top), Metal2 rails between them. Each terminal reaches its rail on a
@@ -654,7 +660,7 @@ def netbank(lib, name, devices, rails=None, ports=(), slot_gap=900, extra_rail_g
     nx = place_line(nrows, 0, True)
     px = place_line(prows, y_p, False)
     x0 = min(a for a, _ in nx + px) - 300
-    x1 = max(max(b for _, b in nx + px) + 1200, 0)
+    x1 = max(max(b for _, b in nx + px) + 1200, 0) + 1500     # last 1.5 um: the supply drops
     # implants, taps, well
     xn1 = max(b for _, b in nx) + 900
     c.rect("nplus", x0 - IMP_DEV, n_bot - IMP_DEV, xn1 + IMP_DEV, n_top + IMP_DEV)
@@ -671,10 +677,7 @@ def netbank(lib, name, devices, rails=None, ports=(), slot_gap=900, extra_rail_g
     c.wire("m1", xt + 300, y_ptap2 + 180, xt + 300, tap_p + 180, w=340)
     c.rect("nwell", xt - NW_P - 300, y_ptap2 - NW_N - 300, x1 + NW_P + 300, tap_p + 360 + NW_N + 300)
     # supply rails to the tap strips (Metal3 at the right end)
-    for net, yt in (("vss", tap_n + 180), ("vdd", tap_p + 180)):
-        xx = x1 - 400
-        while not plan.free(xx, min(yt, rail_y[net]), max(yt, rail_y[net]), net):
-            xx -= 200
+    for net, yt, xx in (("vss", tap_n + 180, x1 - 1100), ("vdd", tap_p + 180, x1 - 400)):
         c.via("m1", "m3", xx, yt)
         c.wire("m3", xx, yt, xx, rail_y[net], net=net)
         c.via("m2", "m3", xx, rail_y[net])
@@ -688,11 +691,15 @@ def netbank(lib, name, devices, rails=None, ports=(), slot_gap=900, extra_rail_g
         hi = max(xs) + 400 if xs else x0 + 1000
         if rn in ports:
             lo = x0 - 1500
+        if rn in ports_right:
+            hi = x1 + 1500
         c.wire("m2", lo, rail_y[rn], hi, rail_y[rn], net=rn)
-        c.label("m2", rn, lo + 300 if rn in ports else (lo + hi) // 2, rail_y[rn])
+        c.label("m2", rn, lo + 300 if rn in ports else (hi - 300 if rn in ports_right else (lo + hi) // 2),
+                rail_y[rn])
     c.label("m1", "vss", (x0 + x1) // 2, tap_n + 180)
     c.label("m1", "vdd", (x0 + x1) // 2, tap_p + 180)
-    c.info = dict(rail_y=rail_y, x0=x0 - 1500, x1=x1, tap_n=tap_n, tap_p=tap_p, placed=placed)
+    c.info = dict(rail_y=rail_y, x0=x0 - 1500, x1=x1 + (1500 if ports_right else 0), tap_n=tap_n,
+                  tap_p=tap_p, placed=placed)
     return c
 
 
@@ -769,7 +776,8 @@ def cmpdac_netlist():
 def cmpdac(lib, name="cmpdac"):
     ports, flat = cmpdac_netlist()
     devs = netlist_devices("\n".join(flat))
-    c = netbank(lib, name, devs, ports=ports.split())
+    left = [p for p in ports.split() if p not in ("inn", "vdd", "vss")]
+    c = netbank(lib, name, devs, ports=left, ports_right=["inn"])
     ref = f".subckt {name} {ports}\n" + "\n".join(flat) + f"\n.ends {name}\n"
     return c, ref
 
@@ -857,4 +865,361 @@ def int2(lib):
     return _int(lib, 2)
 
 
-BLOCKS = ("ota1", "ota2", "int1", "int2", "cmpdac", "bias")
+BLOCKS = ("ota1", "ota2", "int1", "int2", "cmpdac", "bias", "refs", "digital", "insel")
+
+
+# ------------------------------------------------------------------------------------------------
+# reference ladder with MOS decaps
+
+# (left end, right end, width um): all 33.33 um long, ratios set by width, so the ends line up.
+# R1 = R4 = 33.33/1.54 = 21.64 kOhm, R2 = R3 = 33.33 kOhm: 30 uA, taps 2.650 / 1.650 / 0.650 V.
+LADDER_L = 33.33
+LADDER = (("vdd", "vrefp", 1.54), ("vcm", "vrefp", 1.0), ("vcm", "vrefn", 1.0), ("vss", "vrefn", 1.54))
+DECAP_UNIT = (26.0, 25.0)             # cap_nmos_03v3_b w x l (um): about 2.5 pF each
+DECAP_UNITS = 3                       # per reference node: 8.3 pF extracted (PLAN §3.6, 1x2 tile)
+
+
+def refs(lib, name="refs"):
+    """VREFP / VCM / VREFN ladder (four ppolyf_u_1k from VDD, 30 uA) and DECAP_UNITS MOS caps per
+    node (cap_nmos_03v3_b: gate plate on the reference, N-well plate on vss; 3.8-4.0 fF/um^2 at
+    0.65-2.65 V, moscap.txt). Decap rows vrefn, vcm, vrefp from the bottom; the ladder above,
+    as a serpentine whose joins are the taps. Ports: Metal2 rails at the left edge."""
+    from lay import pdk_pcell
+    c = lib.cell(name)
+    unit = pdk_pcell(lib, f"{name}_cu", "cap_nmos_b", w=DECAP_UNIT[0], l=DECAP_UNIT[1], volt="3.3V")
+    ub = unit.bbox()
+    pitch_x = ub.width()                     # neighbouring units' vss side plates abut
+    pitch_y = ub.height() + 1000
+    rails = {}
+    x_end = DECAP_UNITS * pitch_x
+    for r, net in enumerate(("vrefn", "vcm", "vrefp")):
+        y0 = r * pitch_y - ub.bottom
+        for k in range(DECAP_UNITS):
+            c.place(unit, k * pitch_x - ub.left, y0)
+        yc = y0 + 9000                        # on the gate plates, clear of the plates' contacts
+        for k in range(DECAP_UNITS):
+            xc = k * pitch_x - ub.left + um(DECAP_UNIT[0]) // 2
+            for dx in (-6000, 0, 6000):
+                c.via("m1", "m2", xc + dx, yc, nx=2, ny=2)
+        c.wire("m2", -6000, yc, x_end - 1500, yc, w=600, net=net)
+        c.label("m2", net, -5600, yc)
+        rails[net] = yc
+    y_dtop = 2 * pitch_y + ub.height()
+    c.rect("m1", 0, 0, 1000, y_dtop, net="vss")      # joins the rows' left vss plates
+    c.label("m1", "vss", 500, y_dtop // 2)
+    # ladder: identical lengths, stacked; a ends on the left, b ends on the right
+    y = y_dtop + 3000
+    R = []
+    x0 = 9000
+    for k, (a, b, w) in enumerate(LADDER):
+        rc = pdk_pcell(lib, f"{name}_r{k + 1}", "ppolyf_u_high_Rs_resistor", l=w, w=LADDER_L, volt="3.3V")
+        rb = rc.bbox()
+        c.place(rc, x0, y - rb.bottom)
+        R.append(dict(a=a, b=b, y=y - rb.bottom + um(w) // 2, y0=y, y1=y - rb.bottom + rb.top))
+        y += rb.height() + 2500
+    xa, xb, xt = x0 - 460, x0 + um(LADDER_L) + 460, x0 - 1550
+    R = R[::-1]                                       # R[0] = R4 (bottom) ... R[3] = R1 (top)
+    # substrate taps of all four (vss) on one Metal1 column, down to the decaps' vss strap
+    c.wire("m1", xt, R[0]["y"], xt, R[-1]["y"], w=340, net="vss")
+    c.path("m1", [(xt, R[0]["y"]), (xt, y_dtop + 1500), (500, y_dtop + 1500), (500, y_dtop - 500)], w=400)
+    # R4's a end is vss: tie it to the tap column
+    c.wire("m1", xa, R[0]["y"], xt, R[0]["y"], w=340)
+    # joins: vrefn (R4.b-R3.b, right), vcm (R3.a-R2.a, left), vrefp (R2.b-R1.b, right)
+    col = {"vrefn": xb + 1500, "vcm": xt - 2000, "vrefp": xb + 3000}
+    for net, lo, hi, side in (("vrefn", 0, 1, "b"), ("vcm", 1, 2, "a"), ("vrefp", 2, 3, "b")):
+        x = xb if side == "b" else xa
+        c.wire("m1", x, R[lo]["y"], x, R[hi]["y"], w=340, net=net)
+        ym = (R[lo]["y1"] + R[hi]["y0"]) // 2
+        c.via("m1", "m2", x, ym)
+        c.wire("m2", x, ym, col[net], ym)
+        c.via("m2", "m3", col[net], ym)
+        c.wire("m3", col[net], ym, col[net], rails[net], net=net)
+        c.via("m2", "m3", col[net], rails[net])
+    # R1's a end is vdd: up to a Metal3 pad above the ladder
+    y_vdd = R[-1]["y1"] + 2000
+    c.wire("m1", xa, R[-1]["y"], xa, y_vdd, w=340)
+    c.via("m1", "m3", xa, y_vdd, nx=2, ny=2, net="vdd")
+    c.label("m3", "vdd", xa, y_vdd)
+    ref = [f".subckt {name} vdd vss vrefp vcm vrefn"]
+    for k, (a, b, w) in enumerate(LADDER):
+        ref.append(f"RL{k + 1} {a} {b} vss ppolyf_u_1k l={LADDER_L}u w={w}u")
+    for net in ("vrefp", "vcm", "vrefn"):
+        for k in range(DECAP_UNITS):
+            # the pcell's gate is 0.88 um narrower than its w (the plate contacts), which is the
+            # area LVS extracts
+            ref.append(f"CD{net}{k} {net} vss cap_nmos_03v3_b l={DECAP_UNIT[1]}u "
+                       f"w={DECAP_UNIT[0] - 0.88:.2f}u")
+    ref.append(f".ends {name}")
+    c.info = dict(rails=rails, unit=(unit.name, ub), y_vdd=y_vdd, vdd_pad=(xa, y_vdd))
+    return c, "\n".join(ref) + "\n"
+
+
+# ------------------------------------------------------------------------------------------------
+# standard-cell row (clock generator, input/output buffers)
+
+SC_PFX = "gf180mcu_fd_sc_mcu7t5v0__"
+SC_DIR = (Path.home() / ".ciel/ciel/gf180mcu/versions/e8daeda73ca8f5814dbc0b11d1d05802251a3750"
+          / "gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0")
+SC_W = {"inv_1": 2.24, "inv_2": 3.36, "inv_4": 5.60, "buf_2": 4.48, "buf_4": 7.84, "nor2_1": 3.36,
+        "dlyd_1": 19.04, "filltie": 1.12, "fill_1": 0.56, "fill_2": 1.12}
+SC_H = 3920
+# Via1 landing point (um, cell coordinates) on each pin's Metal1, and which routing band the pin
+# uses ('u' above the row, 'd' below). Points sit on the widest part of each LEF pin shape, with
+# >= 0.06 um line-end enclosure, and keep every two pads of a cell >= 0.28 um apart.
+SC_ACCESS = {
+    "inv_1": {"I": (0.8725, 1.40, "d"), "ZN": (1.43, 2.90, "u")},
+    "inv_2": {"I": (1.39, 1.91, "d"), "ZN": (1.445, 3.035, "u")},
+    "inv_4": {"I": (1.16, 1.945, "d"), "ZN": (2.52, 1.915, "u")},
+    "buf_2": {"I": (1.18, 1.89, "d"), "Z": (3.64, 1.755, "u")},
+    "buf_4": {"I": (1.385, 1.93, "d"), "Z": (4.76, 1.89, "u")},
+    "nor2_1": {"A2": (0.8575, 2.90, "u"), "ZN": (1.4175, 1.00, "d"), "A1": (2.34, 1.96, "u")},
+    "dlyd_1": {"I": (2.14, 1.40, "d"), "Z": (18.70, 1.96, "u")},
+}
+_SC_SRC = None
+
+
+def std_cell(lib, cell):
+    """Copy a gf180mcu_fd_sc_mcu7t5v0 cell (with its hierarchy) from the PDK GDS into lib."""
+    global _SC_SRC
+    name = SC_PFX + cell
+    if name in lib.cells:
+        return lib.cells[name]
+    if _SC_SRC is None:
+        _SC_SRC = db.Layout()
+        _SC_SRC.read(str(SC_DIR / "gds" / "gf180mcu_fd_sc_mcu7t5v0.gds"))
+    tgt = lib.ly.create_cell(name)
+    tgt.copy_tree(_SC_SRC.cell(name))
+    from lay import Cell
+    from collections import defaultdict
+    c = Cell.__new__(Cell)
+    c.lib, c.name, c.c, c.ports = lib, name, tgt, defaultdict(list)
+    lib.cells[name] = c
+    return c
+
+
+def sc_spice(cells):
+    """The PDK's spice subcircuits for the given cells (for LVS references)."""
+    text = (SC_DIR / "spice" / "gf180mcu_fd_sc_mcu7t5v0.spice").read_text()
+    out = []
+    for cell in sorted(set(cells)):
+        a = text.index(f".SUBCKT {SC_PFX}{cell} ")
+        b = text.index(".ENDS", a)
+        out.append(text[a:b + 5])
+    return "\n".join(out) + "\n"
+
+
+def stdrow(lib, name, insts, ports_l=(), ports_r=(), tie_every=28.0, reach=None, keepout=()):
+    """One row of standard cells with Metal2 track bands above ('u' pins) and below ('d' pins).
+    insts: [(inst, cell, {pin: net})] in order. Fillties at both ends and about every tie_every
+    um (taps within 20 um); fill_1 cells are inserted where two pins' Metal3 drops would clash.
+    Nets present in both bands are joined by a Metal3 vertical through the row. Nets in ports_l /
+    ports_r get their track run to that edge and labelled. Returns (cell, spice instance lines)."""
+    c = lib.cell(name)
+    plan = M3Plan()
+    BIG = 10 ** 7
+    for xk in keepout:              # columns kept free of Metal2/3 for supply via stacks
+        for dx in (-400, 0, 400):
+            plan.segs.append((xk + dx, -BIG, BIG, "__keepout__"))
+    pins = []                       # (net, x, y, band)
+    x = 0
+    since_tie = 0.0
+    seq = [("TIE0", "filltie", {})]
+    for it in insts:
+        seq.append(it)
+    seq.append(("TIE_END", "filltie", {}))
+    k = 0
+    lines = []
+    placed_tie = 0
+    while seq:
+        inst, cell, conn = seq.pop(0)
+        if cell != "filltie" and since_tie + SC_W[cell] > tie_every:
+            seq.insert(0, (inst, cell, conn))
+            inst, cell, conn = f"TIE{placed_tie + 1}", "filltie", {}
+        if cell == "filltie":
+            placed_tie += 1
+            since_tie = 0.0
+        acc = SC_ACCESS.get(cell, {})
+        # shift with fill_1 until this cell's drops are clear of the previous cells'
+        while True:
+            segs = []
+            for pin, net in conn.items():
+                px, py, band = acc[pin]
+                xx, yy = x + um(px), um(py)
+                segs.append((xx, yy, BIG, net) if band == "u" else (xx, -BIG, yy, net))
+            if all(plan.free(sx, a, b, n) for sx, a, b, n in segs):
+                break
+            fc = std_cell(lib, "fill_1")
+            c.place(fc, x, 0)
+            x += um(SC_W["fill_1"])
+            since_tie += SC_W["fill_1"]
+        sc = std_cell(lib, cell)
+        c.place(sc, x, 0)
+        for pin, net in conn.items():
+            px, py, band = acc[pin]
+            xx, yy = x + um(px), um(py)
+            plan.add(xx, *(sorted((yy, BIG)) if band == "u" else sorted((-BIG, yy))), net)
+            pins.append((net, xx, yy, band))
+            # Via1 straight onto the pin's Metal1 (no Metal1 pad: it would crowd the cell's own
+            # Metal1), then the usual Metal2/Metal3 pads
+            c.rect("v1", xx - VIA // 2, yy - VIA // 2, xx - VIA // 2 + VIA, yy - VIA // 2 + VIA)
+            c.via("m2", "m3", xx, yy)
+        if cell != "filltie":
+            pinlist = " ".join(conn[p] for p in _sc_pin_order(cell))
+            lines.append(f"X{inst} {pinlist} vdd vdd vss vss {SC_PFX}{cell}")
+        x += um(SC_W[cell])
+        since_tie += SC_W[cell]
+    x_end = x
+    # bands: left-edge track assignment per band
+    nets = sorted({p[0] for p in pins})
+    both = [n for n in nets if {p[3] for p in pins if p[0] == n} == {"u", "d"}]
+    span = {}
+    for band in ("u", "d"):
+        for n in nets:
+            xs = [p[1] for p in pins if p[0] == n and p[3] == band]
+            if xs:
+                span[(band, n)] = [min(xs) - 500, max(xs) + 500]
+    # cross-band joins: find a free x for each net present in both bands
+    cross = {}
+    for n in both:
+        lo = min(span[("u", n)][0], span[("d", n)][0])
+        hi = max(span[("u", n)][1], span[("d", n)][1])
+        xx = lo + 500
+        while not plan.free(xx, -BIG, BIG, n):
+            xx += 100
+        plan.add(xx, -BIG, BIG, n)
+        cross[n] = xx
+        for band in ("u", "d"):
+            s0 = span[(band, n)]
+            span[(band, n)] = [min(s0[0], xx - 500), max(s0[1], xx + 500)]
+    for (band, n) in list(span):
+        if reach and n in reach:            # run this net's track over an extra x (a pin above)
+            span[(band, n)][0] = min(span[(band, n)][0], reach[n] - 1000)
+            span[(band, n)][1] = max(span[(band, n)][1], reach[n] + 1000)
+        if n in ports_l:
+            span[(band, n)][0] = -3000
+        if n in ports_r:
+            span[(band, n)][1] = x_end + 3000
+    track_y = {}
+    for band in ("u", "d"):
+        items = sorted(((s0, s1, n) for (b, n), (s0, s1) in span.items() if b == band))
+        tracks = []
+        for s0, s1, n in items:
+            for t, end in enumerate(tracks):
+                if end + MXS + 400 <= s0:
+                    tracks[t] = s1
+                    break
+            else:
+                tracks.append(s1)
+                t = len(tracks) - 1
+            y = (SC_H + 300 + 1200 + t * RAIL_PITCH) if band == "u" else (-300 - 1200 - t * RAIL_PITCH)
+            track_y[(band, n)] = y
+            c.wire("m2", s0, y, s1, y, net=n)
+            if n in ports_l and s0 == -3000:
+                c.label("m2", n, s0 + 300, y)
+            if n in ports_r and s1 == x_end + 3000:
+                c.label("m2", n, s1 - 300, y)
+    for net, xx, yy, band in pins:
+        yt = track_y[(band, net)]
+        c.wire("m3", xx, yy, xx, yt, net=net)
+        c.via("m2", "m3", xx, yt)
+    for n, xx in cross.items():
+        yu, yd = track_y[("u", n)], track_y[("d", n)]
+        c.via("m2", "m3", xx, yu)
+        c.via("m2", "m3", xx, yd)
+        c.wire("m3", xx, yd, xx, yu, net=n)
+    c.label("m1", "vdd", 600, SC_H)
+    c.label("m1", "vss", 600, 0)
+    c.info = dict(x_end=x_end, track_y=track_y, ytop=max(track_y.values()) + 500,
+                  ybot=min(track_y.values()) - 500)
+    # flatten the cells into the row: the PDK cells' well/substrate pins don't extract as pins,
+    # so LVS compares this row flat against sc_flat()
+    c.c.flatten(True)
+    return c, lines
+
+
+def sc_flat(lines):
+    """Expand standard-cell instance lines into transistor lines (from the PDK spice)."""
+    text = (SC_DIR / "spice" / "gf180mcu_fd_sc_mcu7t5v0.spice").read_text()
+    out = []
+    for line in lines:
+        t = line.split()
+        inst, cell = t[0][1:], t[-1]
+        a = text.index(f".SUBCKT {cell} ")
+        body = text[a:text.index(".ENDS", a)].splitlines()
+        ports = body[0].split()[2:]
+        m = dict(zip(ports, t[1:-1]))
+        for bl in body[1:]:
+            bt = bl.split()
+            if not bt or bt[0].startswith("*"):
+                continue
+            nets = [m.get(n, f"{inst}_{n}") for n in bt[1:5]]
+            out.append(" ".join([f"M{inst}_{bt[0]}"] + nets + bt[5:]))
+    return out
+
+
+def _sc_pin_order(cell):
+    text = (SC_DIR / "spice" / "gf180mcu_fd_sc_mcu7t5v0.spice").read_text()
+    a = text.index(f".SUBCKT {SC_PFX}{cell} ")
+    head = text[a:text.index("\n", a)].split()[2:]
+    return [p for p in head if p not in ("VDD", "VNW", "VPW", "VSS")]
+
+
+def digital_insts():
+    """The clock generator (dsm_net.clkgen_subckt, same cells and nets) plus the I/O buffers:
+    DOUT = buf(q), CLK_OUT = buf(ph1), rst = inv(rst_n), rst_b = buf(rst_n), sel = buf(ui0),
+    sel_b = inv(ui0). Instance order is the row order."""
+    d0, d1 = dsm_net.CLK_DLY
+    out = [("I0", "inv_2", {"I": "clk", "ZN": "clkb"}),
+           ("N1", "nor2_1", {"A1": "clk", "A2": "ph2d", "ZN": "n1"})]
+    def chain(tag, cells, a, b):
+        nodes = [a] + [f"{tag}{j}" for j in range(len(cells) - 1)] + [b]
+        return [(f"{tag}{j}", cell, {"I": nodes[j], "Z": nodes[j + 1]}) for j, cell in enumerate(cells)]
+    for k, n in (("1", "n1"), ("2", "n2")):
+        if k == "2":
+            out.append(("N2", "nor2_1", {"A1": "clkb", "A2": "ph1d", "ZN": "n2"}))
+        out += chain(f"D{k}a", d0, n, f"a{k}")
+        out += [(f"B{k}a", "buf_4", {"I": f"a{k}", "Z": f"ph{k}"}), (f"V{k}a", "inv_4", {"I": f"a{k}", "ZN": f"ph{k}_b"})]
+        out += chain(f"D{k}b", d1, f"a{k}", f"b{k}")
+        out += [(f"B{k}b", "buf_4", {"I": f"b{k}", "Z": f"ph{k}d"}), (f"V{k}b", "inv_4", {"I": f"b{k}", "ZN": f"ph{k}d_b"})]
+    out += [("OD", "buf_4", {"I": "q", "Z": "dout"}), ("OC", "buf_4", {"I": "ph1", "Z": "clkout"}),
+            ("R1", "inv_2", {"I": "rst_n", "ZN": "rst"}), ("R2", "buf_2", {"I": "rst_n", "Z": "rst_b"})]
+    return out
+
+
+DIG_PORTS = ["clk", "rst_n", "q", "dout", "clkout", "ph1", "ph1_b", "ph1d", "ph1d_b", "ph2",
+             "ph2_b", "ph2d", "ph2d_b", "rst", "rst_b"]
+
+
+def digital(lib, name="digital", reach=None, keepout=()):
+    """reach: {net: x in block coordinates} for nets that must also reach a pin above the row;
+    keepout: x (block coordinates) of supply stripes that need a clear column for a via stack."""
+    insts = digital_insts()
+    c, lines = stdrow(lib, name, insts, ports_l=[p for p in DIG_PORTS if not (reach and p in reach)],
+                      reach=reach, keepout=keepout)
+    ref = (f".subckt {name} " + " ".join(DIG_PORTS) + " vdd vss\n" +
+           "\n".join(sc_flat(lines)) + f"\n.ends {name}\n")
+    return c, ref
+
+
+def insel_netlist():
+    """IN_SEL (ui_in[0]): 0 connects ua[0]/ua[1] to the integrator inputs, 1 shorts both inputs to
+    VCM (idle-channel test with no analog pins). TGs sized like S1 (2/4 um); two 3.3 V inverters
+    make sel_b and sel next to the switches, so only ui0 crosses the die."""
+    lines = []
+    for side, pad in (("p", "ua0"), ("n", "ua1")):
+        v = f"vin{side}"
+        lines += [f"MA{side}N {v} sel_b {pad} vss nfet_03v3 W=2u L=0.28u",
+                  f"MA{side}P {v} sel {pad} vdd pfet_03v3 W=4u L=0.28u",
+                  f"MB{side}N {v} sel vcm vss nfet_03v3 W=2u L=0.28u",
+                  f"MB{side}P {v} sel_b vcm vdd pfet_03v3 W=4u L=0.28u"]
+    lines += ["MI1N sel_b ui0 vss vss nfet_03v3 W=1u L=0.28u", "MI1P sel_b ui0 vdd vdd pfet_03v3 W=2u L=0.28u",
+              "MI2N sel sel_b vss vss nfet_03v3 W=1u L=0.28u", "MI2P sel sel_b vdd vdd pfet_03v3 W=2u L=0.28u"]
+    return lines
+
+
+def insel(lib, name="insel"):
+    lines = insel_netlist()
+    c = netbank(lib, name, netlist_devices("\n".join(lines)), ports=["vinp", "vinn", "vcm", "ua1"],
+                ports_right=["ua0", "ui0"])
+    ref = f".subckt {name} ua0 ua1 vinp vinn vcm ui0 vdd vss\n" + "\n".join(lines) + f"\n.ends {name}\n"
+    return c, ref

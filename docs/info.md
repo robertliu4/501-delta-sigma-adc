@@ -20,14 +20,14 @@ Internals:
 
 ## How to test
 
-1. Apply a 2 MHz clock on `clk`, set `ui[1:0]` = 01 (inputs shorted to VCM), and release `rst_n`.
+1. Apply a 2 MHz clock on `clk`, set `ui[0]` = 1 (inputs shorted to the internal VCM), and release `rst_n`.
 2. Capture `uo[0]` (DOUT) on the falling edge of `uo[1]` (CLK_OUT). The ones density should be about 0.5.
-3. Set `ui[1:0]` = 00 and drive a differential sine (for example 1 kHz, 0.5 V peak differential) into `ua[0]`/`ua[1]`, biased at the VCM on `ua[2]`.
+3. Set `ui[0]` = 0 and drive a differential sine (for example 1 kHz, 0.5 V peak differential) into `ua[0]`/`ua[1]`, with its common mode at half the 3.3 V supply (1.65 V). There is no VCM output pin on this 2-pin build, so set the common mode externally.
 4. Capture at least 65,536 bits, then run sinc³ decimation and an FFT in Python to get SNDR.
 
-`ui[1:0]` = 10 or 11 selects an internal DC input of +Vref/4 or −Vref/4, which should give ones densities of 0.625 or 0.375. `ui[2]` = 1 bypasses the second integrator (1st-order mode).
+`ui[7:1]` are unused.
 
 ## External hardware
 
-- A low-distortion differential signal source (an audio-grade generator plus a single-ended-to-differential driver biased from `ua[2]`).
+- A low-distortion differential signal source (an audio-grade generator plus a single-ended-to-differential driver with its output common mode set to 1.65 V).
 - A way to capture the bitstream: the demo board's RP2040/RP2350, or a logic analyzer.

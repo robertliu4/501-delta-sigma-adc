@@ -6,7 +6,7 @@ MACRO tt_um_robertliu4_dsm
   CLASS BLOCK ;
   FOREIGN tt_um_robertliu4_dsm ;
   ORIGIN 0.000 0.000 ;
-  SIZE 711.200 BY 325.360 ;
+  SIZE 346.640 BY 325.360 ;
   PIN clk
     DIRECTION INPUT ;
     USE SIGNAL ;
@@ -420,7 +420,8 @@ MACRO tt_um_robertliu4_dsm
     USE POWER ;
     PORT
       LAYER Metal4 ;
-        RECT 268.000 5.000 270.000 320.360 ;
+        RECT 137.000 5.000 139.000 320.360 ;
+        RECT 307.000 5.000 309.000 320.360 ;
     END
   END VDPWR
   PIN VGND
@@ -428,20 +429,23 @@ MACRO tt_um_robertliu4_dsm
     USE GROUND ;
     PORT
       LAYER Metal4 ;
-        RECT 344.000 5.000 346.000 320.360 ;
+        RECT 117.000 5.000 119.000 320.360 ;
+        RECT 299.000 5.000 301.000 320.360 ;
     END
   END VGND
   OBS
       LAYER Metal1 ;
-        RECT 0.000 0.000 711.200 325.360 ;
+        RECT 0.000 0.000 346.640 325.360 ;
       LAYER Metal2 ;
-        RECT 0.000 0.000 711.200 325.360 ;
+        RECT 0.000 0.000 346.640 325.360 ;
       LAYER Metal3 ;
-        RECT 0.000 0.000 711.200 325.360 ;
+        RECT 0.000 0.000 346.640 325.360 ;
       LAYER Metal4 ;
-        RECT 0.000 1.500 267.700 323.860 ;
-        RECT 270.300 1.500 343.700 323.860 ;
-        RECT 346.300 1.500 711.200 323.860 ;
+        RECT 0.000 1.500 116.700 323.860 ;
+        RECT 119.300 1.500 136.700 323.860 ;
+        RECT 139.300 1.500 298.700 323.860 ;
+        RECT 301.300 1.500 306.700 323.860 ;
+        RECT 309.300 1.500 346.640 323.860 ;
   END
 END tt_um_robertliu4_dsm
 END LIBRARY
