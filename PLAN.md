@@ -114,7 +114,41 @@ Tiny Tapeout **TTGF26c**, closes **Mon Dec 7 2026, 20:00 UTC (12:00 PST)**. Solo
   - The beta multiplier is stiffer than the textbook loop. Its slope is f′ = 1/gm1 − 1/gm2 − (gmb2/gm2)·R − R = −7.7 kΩ, and 3.1 kΩ of that is M2's body effect.
   - In the CM shift, the reference current's own error cancels: 40 − 20 − 20 µA between I_top, I_tail/2 and the CMFB replica. Only the individual mirrors' errors remain.
 
-**Not done, and blocking layout:** Docker/OrbStack plus IIC-OSIC-TOOLS (xschem, Magic, KLayout, netgen) are still not installed (§12).
+**Layout started (Nov 30):** six blocks are drawn and pass the PDK's DRC and LVS (`layout/build_blocks.py` → `layout/results/blocks.txt` and a PNG per block).
+- **Tools:**
+  - OrbStack and the IIC-OSIC-TOOLS image (KLayout 0.30.14, Magic 8.3, netgen) run the PDK's own KLayout DRC and LVS decks.
+  - The decks come from open_pdks **e8daeda**, the precheck's version, fetched with ciel next to 792ef67.
+  - Between the two versions the device models differ only in syntax (`.endl` labels, the `fox_sub` parameter name), so every simulation stands.
+- **Method:**
+  - The layout is scripted (`layout/lay.py`, `layout/blocks.py`, KLayout's Python module).
+  - Each block is LVS'd against the same `dsm_net.py` subcircuit the simulations use.
+  - DRC runs every deck except density, including antenna.
+
+  | Block | Size (µm) | Notes |
+  |---|---|---|
+  | OTA1 | 67.7 × 73.0 | mirror-symmetric; ABBA input pair with dummy poly; ABBA MN3/MN4 and MP3/MP4; guard rings |
+  | OTA2 | 22.5 × 53.5 | same generator |
+  | Integrator 1 | 249.8 × 115.8 | 24 TG switches, MOM caps, OTA1, 14 clock lines with antenna diodes |
+  | Integrator 2 | 195.6 × 89.4 | same generator, caps at 1/4 of the gap count |
+  | Comparator + DAC logic | 97.1 × 35.2 | StrongARM, matched inverters, NOR latch, 2× NAND+INV |
+  | Bias | 92.8 × 53.8 | beta multiplier with the PDK's `ppolyf_u_1k` pcell (7.9 kΩ, LVS-extracted) |
+
+- **MOM caps:**
+  - The PDK has no MOM model, so Magic's extractor is the reference: **0.353 fF per finger gap per µm of overlap** on M1–M3 (0.28/0.28 fingers). It is linear in both gap count and length.
+  - Every cap in an integrator has the same gap count (144 in int1, 36 in int2), and its value sets the finger length, so the ratios are length ratios (finding 2 needs ±10 %).
+  - LVS treats the caps as metal and checks that their nets stay separate. Their values come from extraction.
+- **Netlist change:** the 1/16 cascode-bias replicas couldn't be drawn as simulated.
+  - `MRNC` W = 0.3125 µm is below the 0.36 µm contact width; it is now W/L = 0.36/0.555.
+  - `MRPC` W = 0.53125 µm is off the 5 nm grid; it is now 0.53.
+  - vcn and vcp move by 1–4 mV at all five corners. The earlier simulations were not rerun.
+- **Antenna:** the clock lines feed only small switch gates, so each Metal2 line in an integrator ends in a 1 µm² N+ diffusion. The rule counts it as 2× its area; it is not an LVS device.
+- **Open:**
+  - the ladder resistors and 3 × 30 pF MOS decaps;
+  - the standard-cell clock generator;
+  - the IN_SEL switches, the rst_n and output buffers;
+  - the top level: floorplan, M4 power, pins and LEF;
+  - extraction and post-layout sims.
+  - **The floorplan waits on A14** (2×2 vs 1×2 tile). The blocks total about 0.06 mm² before decap, so they fit either way, but 1×2 leaves about 0.11 mm² in all.
 
 **Findings that shape this plan**
 
@@ -490,7 +524,7 @@ Each stage has its own evidence file, so every number on a slide traces back to 
 | 7 | PVT corners | Every block and the loop at tt, ss, ff, sf and fs | as above | done |
 | 8 | Monte Carlo | Mismatch from the PDK's own models: comparator offset split by device pair, OTA offsets, bias and CM spread, each against a Pelgrom hand estimate; then the whole loop over 8 draws | `14_monte_carlo.py`, `mismatch.py` | done Nov 30 (tt; corners × mismatch not run) |
 | 9 | Robustness | Startup from rst_n, overload recovery, idle tones | `dsm_system.py` (5) for the model | model done; transistor level open |
-| 10 | Layout | Floorplan, unit-cap arrays, DRC/LVS clean, TT precheck | §7 | not started |
+| 10 | Layout | Floorplan, unit-cap arrays, DRC/LVS clean, TT precheck | §7 | blocks done Nov 30 (6 of them DRC/LVS clean); ladder, decap, clocks, top level open |
 | 11 | Post-layout | Extracted C: an OTA1 step and one loop run; the pre- vs post-layout table | §6 | not started |
 | 12 | Tapeout and silicon test plan | The precheck run, LEF/GDS, and the measurement plan with the digital-only fallback | §8 | plan done |
 
@@ -552,7 +586,7 @@ Each stage has its own evidence file, so every number on a slide traces back to 
 ## 12. To-do (you)
 
 1. Read §0, §2 and §11, and flag anything wrong (especially A12 and A13).
-2. **Install OrbStack (or Docker Desktop), then IIC-OSIC-TOOLS** (`curl -fsSL https://osic.tools/install.sh | bash`, about 20 GB).
+2. ~~Install OrbStack, then IIC-OSIC-TOOLS~~ (Nov 30: OrbStack from Homebrew, `docker pull hpretl/iic-osic-tools`).
 3. **Ask on the TT Discord:**
    - Does the TTGF26c board route `ua[0..5]`?
    - What are the GF analog-pin R/C?
@@ -571,6 +605,11 @@ layout/                  make_dummy_gds.py (dummy tile: template pins, stripes, 
 gds/, lef/               what the TT action submits; currently the dummy from layout/make_dummy_gds.py
 model/
   dsm_model.py           ΔΣ behavioural model: SQNR, swing, OTA gain/GBW/SR, kT/C -> results/dsm_*
+  lay.py                 layout toolkit: rules from the PDK DRC deck, transistor rows, guard rings, vias, MOM caps, PDK pcells
+  blocks.py              block generators (OTA, integrator, device bank, comparator+DAC, bias) and their LVS references
+  build_blocks.py        builds every block, runs DRC + LVS in IIC-OSIC-TOOLS -> results/blocks.txt, results/*.png
+  verify.py              DRC/LVS runners (PDK decks at e8daeda, in Docker) and an LVS mismatch report
+  render.py, dbg.py      PNG of a cell; list shapes near a point
   dsm_system.py          z-domain theory vs the bit-true loop, ratio/comparator/DC tolerances, error budget -> results/dsm_system.*, dsm_ntf/theory/tolerance/dc/budget.png
   ref_loading.py         charge-level reference-loading model: shared vs separate DAC caps -> results/ref_loading.*
   loop_design.py, pll_tran.py   PLL (archived, see tag pll-plan)
@@ -609,3 +648,6 @@ cd ../sim/ngspice && ../../.venv/bin/python 08_ota_fc.py && ../../.venv/bin/pyth
 cd ../../xschem && ../.venv/bin/python make_schematics.py
 cd ../../layout && ../.venv/bin/python make_dummy_gds.py
 ```
+../.venv/bin/pip install klayout && docker pull hpretl/iic-osic-tools:latest
+../.venv/bin/ciel fetch --pdk-family gf180mcu e8daeda73ca8f5814dbc0b11d1d05802251a3750   # the precheck's decks
+../.venv/bin/python build_blocks.py             # every block: GDS, DRC, LVS (about 1 min)

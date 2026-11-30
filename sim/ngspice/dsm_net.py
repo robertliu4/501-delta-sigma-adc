@@ -66,12 +66,15 @@ MPT vbt n2 vdd vdd pfet_03v3 W=20u L=2u
 MPN vbn0 n2 vdd vdd pfet_03v3 W=20u L=2u
 {mos("MRN", "vbn0", "vbn0", "vss", "n", (o1['nbot'][0], o1['nbot'][1], 1))}
 MPC vcn n2 vdd vdd pfet_03v3 W=20u L=2u m=2
-{mos("MRNC", "vcn", "vcn", "vss", "n", o1['ncas'], 1 / k)}
+* 1/16-width cascode replicas, rounded to drawable sizes (layout, Nov 30): ncas/16 = 0.3125 um is
+* below the 0.36 um contact width, so W = 0.36 with L = 0.555 keeps vcn within 1 mV at tt/ss/ff;
+* pcas/16 = 0.53125 um is off the 5 nm grid, so 0.53 (vcp moves 1 mV).
+MRNC vcn vcn vss vss nfet_03v3 W=0.36u L=0.555u
 * NMOS mirror outputs (10 uA per W=10/L=2) from PMOS diode replicas
 MNP vbp n1 vss vss nfet_03v3 W=10u L=2u
 {mos("MRP", "vbp", "vbp", "vdd", "p", (o1['ptop'][0], o1['ptop'][1], 2), 0.875)}
 MNC vcp n1 vss vss nfet_03v3 W=10u L=2u m=2
-{mos("MRPC", "vcp", "vcp", "vdd", "p", o1['pcas'], 1 / k)}
+MRPC vcp vcp vdd vdd pfet_03v3 W=0.53u L=0.5u m=2
 .ends bias
 """ + "".join(ota_subckt(n, s) for n, s in (("ota1", o1), ("ota2", o2))) + """
 .subckt tg a b c cb vdd vss wn=1 wp=2

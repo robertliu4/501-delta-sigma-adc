@@ -1,0 +1,10 @@
+Block layouts: PDK KLayout DRC (all decks except density) and LVS against dsm_net.py
+(open_pdks e8daeda, the precheck's version). Regenerate: ../.venv/bin/python build_blocks.py
+
+block           size (um)   DRC   LVS
+ota1        67.7 x   73.0     0   clean
+ota2        22.5 x   53.5     0   clean
+int1       249.8 x  115.8     0   clean
+int2       195.6 x   89.4     0   clean
+cmpdac      97.1 x   35.2     0   clean
+bias        92.8 x   53.8     0   clean
