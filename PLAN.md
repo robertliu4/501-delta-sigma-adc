@@ -416,18 +416,19 @@ With a1 = 0.5, the noise transfer function is NTF = (1 − z⁻¹)² and the sig
 - Its spread of −12/+29 % over temperature moves GBW and SR by the same amount. There's margin at fs = 2 MHz.
 
 ### 3.8 Test modes and observability
-- **`IN_SEL` (`ui[1:0]`):**
+- **`IN_SEL` (`ui[0]`, one bit on the 1×2 build):**
 
-  | `IN_SEL` | Input | What it tests |
+  | `ui[0]` | Input | What it tests |
   |---|---|---|
-  | 00 | `ua[0]`/`ua[1]`, external | normal operation |
-  | 01 | both inputs shorted to VCM | Idle-channel noise, offset and idle tones. **Works with no analog pins.** |
-  | 10 | ladder DC at +Vref/4 (Tier 1) | Bit density should be 0.625. **Works with no analog pins.** |
-  | 11 | ladder DC at −Vref/4 (Tier 1) | Bit density should be 0.375. **Works with no analog pins.** |
+  | 0 | `ua[0]`/`ua[1]`, external | normal operation |
+  | 1 | both inputs shorted to the internal VCM | Idle-channel noise, offset and idle tones. **Works with no analog pins.** |
 
-  That's only a few extra switches on the input side.
-- **`ORDER1` (`ui[2]`, Tier 1):** bypasses integrator 2 (x1 goes straight to the comparator). If integrator 2 fails on silicon, the chip still works as a 55 dB 1st-order modulator.
-- **`rst_n` low:** shorts Ci1 and Ci2 (integrators reset) and holds DOUT.
+  The `insel` block (four transmission gates and two 3.3 V inverters) sits by the analog pins, so only `ui[0]` crosses the die.
+- **Cut with the 1×2 tile (Nov 30, A14):**
+  - IN_SEL 10/11, the ladder DC levels at ±Vref/4. They would have given densities of 0.625 and 0.375, a gain check with no analog pins.
+  - `ORDER1`, which bypassed integrator 2 (a 55 dB 1st-order fallback if integrator 2 failed).
+  - VCM_OUT on `ua[2]`. The input common mode is now set off chip.
+- **`rst_n` low:** shorts Ci1 and Ci2 (integrators reset). DOUT is not held (Nov 30).
 - **Outputs:** DOUT on `uo[0]`. CLK_OUT on `uo[1]` is the comparator's latch phase, so a capture device can sample DOUT on the opposite edge.
 - **Decimation:** off chip. Capture ≥ 65,536 bits with the demo board's RP2040/RP2350 PIO or a logic analyzer, then run sinc³ decimation and an FFT in Python.
 
@@ -547,16 +548,25 @@ Run every row at tt_27C_3v3, ss_85C_3v0, ff_0C_3v6, sf and fs, unless the row sa
 
 ## 8. Silicon test plan (for the presentation)
 
+The 1×2 build has two analog pins (A14). So `IN_SEL` is the single bit `ui[0]`, there is no VCM_OUT, and the Tier 1 modes are cut: IN_SEL 10/11 (internal ±Vref/4) and ORDER1.
+
 1. **No analog pins needed:**
    - Power up and run `clk` = 2 MHz from the board.
-   - With IN_SEL = 01 (inputs shorted to VCM), capture DOUT. The density should be 0.5 + offset. The decimated noise floor gives the idle-channel noise.
-   - With IN_SEL = 10/11, the densities should be 0.625/0.375. That gives gain and offset.
-2. **Full measurement:** drive a 1 kHz differential sine at −6 dBFS into `ua[0]`/`ua[1]`, biased at VCM_OUT.
-   - Use an audio-grade source plus a single-ended-to-differential driver.
+   - Set `ui[0]` = 1 (both inputs shorted to the internal VCM) and release `rst_n`. Capture DOUT on `uo[0]` at the falling edge of CLK_OUT (`uo[1]`), as `docs/info.md` says.
+   - The density should be 0.5 + offset. The decimated noise floor gives the idle-channel noise.
+   - Gain can't be measured without the analog pins any more, now that the internal ±Vref/4 levels are cut.
+2. **Full measurement:** with `ui[0]` = 0, drive a 1 kHz differential sine at −6 dBFS into `ua[0]`/`ua[1]`.
+   - The driver must set the input common mode to 1.65 V (VDPWR/2) itself, since there is no VCM_OUT.
+   - Use an audio-grade source plus a single-ended-to-differential driver with an output-CM input.
    - Capture 65,536+ bits, then run sinc³ decimation and an FFT for SNDR, SFDR and dynamic range (SNDR vs amplitude).
    - Leave the DC bins out of the SNDR (bins 0–1 with a Hann window) and report the offset separately. The chip will have about 1.3 mV σ of offset (Monte Carlo), which is only 50–60 dB below a −6 dBFS tone (finding 15).
+   - **Watch below 250 Hz.** The extracted loop has a slow wander there, 72–76 dB under the tone (§0, post-layout). In the 8,192-bit simulation it sits inside bins 0–1. With 65,536 bits a bin is 31 Hz, so it would land in bins 2–8 and count as noise. If it shows up, report the SNDR both with and without it.
 3. **Sample rate sweep:** fs from 0.5 to 5 MHz shows where settling breaks (it ties back to the OTA1 slew/GBW plots).
-4. **ORDER1 mode (Tier 1):** 1st- vs 2nd-order noise shaping on the same chip. It makes a good presentation slide.
+   - Extraction leaves each phase 76 ns at ss and 5 MHz, against the 49 ns OTA1 needs (§0).
+4. **DC sweep** (replaces the cut IN_SEL 10/11 check):
+   - With `ui[0]` = 0, ramp a differential DC input slowly across full scale. The density against input gives gain and offset.
+   - Extraction predicts a full scale of about ±1.07 V instead of ±1 V, because the DAC caps are 7 % high (§0).
+   - Idle tones should appear only near 0 and ±0.8 Vref (finding 13).
 5. **Supply sensitivity:** inject a tone on VDPWR, if the board allows it.
 
 ---
@@ -665,12 +675,12 @@ layout/                  make_dummy_gds.py (the old dummy tile, now written to l
 gds/, lef/               what the TT action submits: the real layout, from layout/top.py --release (Nov 30)
 model/
   dsm_model.py           ΔΣ behavioural model: SQNR, swing, OTA gain/GBW/SR, kT/C -> results/dsm_*
-sim/ngspice/             ngspice decks generated from Python (GF180 models via ciel)
-  spice.py               model includes, corners, runner
-  01_devices.py          gm/ID, Vth
   dsm_system.py          z-domain theory vs the bit-true loop, ratio/comparator/DC tolerances, error budget -> results/dsm_system.*, dsm_ntf/theory/tolerance/dc/budget.png
   ref_loading.py         charge-level reference-loading model: shared vs separate DAC caps -> results/ref_loading.*
   loop_design.py, pll_tran.py   PLL (archived, see tag pll-plan)
+sim/ngspice/             ngspice decks generated from Python (GF180 models via ciel)
+  spice.py               model includes, corners, runner
+  01_devices.py          gm/ID, Vth
   05_moscap.py           MOS cap C-V (decap)
   07_bias.py             beta-multiplier reference spread over PVT
   08_ota_fc.py           OTA1 folded cascode: op point, AC, swing, noise, closed-loop step, 5 corners
@@ -683,11 +693,11 @@ sim/ngspice/             ngspice decks generated from Python (GF180 models via c
   mismatch.py            PDK mismatch wrappers: rewrite M lines as X calls with par=m; Pelgrom sigma
   14_monte_carlo.py      mismatch Monte Carlo: comparator offset (split by pair), OTA offsets, bias and CM spread;
                          --loop: the transistor-level loop over mismatch draws -> results/monte_carlo*.*
+  15_postlayout.py       post-layout: extracted MOM caps and ratios, int1 settling, loop with extracted integrators,
+                         extracted clock generator, tile-level clock coupling -> results/postlayout.*
   02/03/04/06_*.py       PLL VCO, dividers, prescaler, charge pump (archived)
 sim/results/             plots and tables
 xschem/                  schematics: make_schematics.py writes *.sch/*.sym + png/, checks them against dsm_net.py
-  15_postlayout.py       post-layout: extracted MOM caps and ratios, int1 settling, loop with extracted integrators,
-                         extracted clock generator, tile-level clock coupling -> results/postlayout.*
   xsch.py                xschem file writer, net extractor and PNG renderer (xschem itself isn't needed)
 ```
 
@@ -707,5 +717,5 @@ cd ../../layout && ../.venv/bin/pip install klayout && docker pull hpretl/iic-os
 ../.venv/bin/ciel fetch --pdk-family gf180mcu e8daeda73ca8f5814dbc0b11d1d05802251a3750   # the precheck's decks
 ../.venv/bin/python build_blocks.py             # every block: GDS, DRC, LVS (about 1 min)
 ../.venv/bin/python top.py --check --release    # whole tile: DRC + LVS, writes ../gds and ../lef
-```
 cd ../sim/ngspice && ../../.venv/bin/python 15_postlayout.py   # extraction + post-layout (loop: about 35 min)
+```
